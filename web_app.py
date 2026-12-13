@@ -69,6 +69,13 @@ HTML_TEMPLATE = """
 
         html { color-scheme: dark; }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Tahoma, sans-serif; }
+        button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .sb-category:focus-visible {
+            outline: 2px solid var(--accent-blue);
+            outline-offset: 2px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+        }
         body { background: var(--win-bg); color: var(--win-text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; user-select: none; font-size: 12px; }
 
         /* Window Container */
@@ -99,7 +106,7 @@ HTML_TEMPLATE = """
             height: 32px; padding: 0 22px; font-size: 12px; font-weight: 500; color: var(--win-text-sub);
             background: transparent; border: 1px solid transparent; border-bottom: none;
             border-top-left-radius: 4px; border-top-right-radius: 4px; cursor: pointer;
-            display: flex; align-items: center; gap: 6px; transition: all 0.15s ease;
+            display: flex; align-items: center; gap: 6px; transition: background-color 0.15s ease, color 0.15s ease;
         }
         .tab-btn:hover { background: var(--win-hover); color: var(--win-text); }
         .tab-btn.active {
@@ -115,7 +122,7 @@ HTML_TEMPLATE = """
         .tb-button {
             display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
             height: 30px; background: var(--win-hover); border: 1px solid #334155; border-radius: 4px;
-            font-size: 12px; font-weight: 500; color: var(--win-text); cursor: pointer; transition: all 0.15s ease;
+            font-size: 12px; font-weight: 500; color: var(--win-text); cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease;
         }
         .tb-button:hover { background: #334155; border-color: #475569; }
         .tb-button:active { background: #475569; }
@@ -166,7 +173,7 @@ HTML_TEMPLATE = """
         .composer-btn {
             height: 32px; padding: 0 14px; border: 1px solid #334155; border-radius: 5px;
             background: var(--win-hover); font-size: 12px; font-weight: 600; color: var(--win-text); cursor: pointer;
-            display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s ease;
+            display: inline-flex; align-items: center; gap: 6px; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
         }
         .composer-btn:hover { background: #334155; border-color: #475569; }
         .composer-btn.danger:hover { background: rgba(239, 68, 68, 0.2); border-color: #ef4444; color: #fca5a5; }
@@ -189,7 +196,7 @@ HTML_TEMPLATE = """
             height: 44px; background: linear-gradient(135deg, #2563eb, #1d4ed8);
             border: none; border-radius: 6px; color: #ffffff; font-size: 14px; font-weight: 700;
             display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-            cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,0.35); transition: all 0.15s ease;
+            cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,0.35); transition: background-color 0.15s ease, transform 0.15s ease;
             margin-top: 8px;
         }
         .btn-download-hero:hover { background: linear-gradient(135deg, #3b82f6, #2563eb); transform: translateY(-1px); }
@@ -207,7 +214,7 @@ HTML_TEMPLATE = """
         .sb-category {
             display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 5px;
             font-size: 12px; color: var(--win-text-sub); cursor: pointer; border: 1px solid transparent;
-            transition: all 0.1s ease;
+            transition: background-color 0.1s ease, color 0.1s ease;
         }
         .sb-category:hover { background: var(--win-hover); color: var(--win-text); }
         .sb-category.active {
@@ -296,7 +303,7 @@ HTML_TEMPLATE = """
         .row-action-btn {
             width: 26px; height: 26px; border: 1px solid #334155; border-radius: 4px;
             background: var(--win-hover); color: var(--win-text-sub); display: flex; align-items: center; justify-content: center;
-            cursor: pointer; transition: all 0.1s;
+            cursor: pointer; transition: background-color 0.1s ease, color 0.1s ease, border-color 0.1s ease;
         }
         .row-action-btn:hover { background: #334155; color: var(--win-text); border-color: #475569; }
         .row-action-btn.delete-btn:hover { background: rgba(239, 68, 68, 0.2); color: #f87171; border-color: #ef4444; }
@@ -328,13 +335,19 @@ HTML_TEMPLATE = """
             background: var(--win-card); border: 1px solid #334155; border-radius: 8px;
             width: 640px; max-width: 95vw; box-shadow: 0 16px 36px rgba(0,0,0,0.5);
             display: flex; flex-direction: column; overflow: hidden; color: var(--win-text);
+            overscroll-behavior: contain;
         }
+        .modal-close-btn {
+            background: transparent; border: none; color: var(--win-text-sub); font-size: 15px;
+            cursor: pointer; padding: 2px 6px; border-radius: 4px; line-height: 1;
+        }
+        .modal-close-btn:hover { background: var(--win-active); color: var(--win-text); }
         .modal-header {
             background: var(--win-hover); padding: 10px 16px; border-bottom: 1px solid var(--win-border);
             display: flex; align-items: center; justify-content: space-between;
             font-size: 13px; font-weight: 700; color: var(--win-text);
         }
-        .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; max-height: 75vh; overflow-y: auto; }
+        .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; max-height: 75vh; overflow-y: auto; overscroll-behavior: contain; }
         .modal-footer {
             background: var(--win-header); padding: 10px 16px; border-top: 1px solid var(--win-border);
             display: flex; justify-content: flex-end; gap: 8px;
@@ -627,8 +640,8 @@ HTML_TEMPLATE = """
 <div class="modal-backdrop" id="logs-modal">
     <div class="modal-card" style="width: 780px;">
         <div class="modal-header">
-            <span>Engine & Multi-Threading Execution Logs</span>
-            <span style="cursor: pointer;" onclick="closeLogsModal()">✕</span>
+            <span>Engine &amp; Multi-Threading Execution Logs</span>
+            <button type="button" class="modal-close-btn" aria-label="Close logs modal" onclick="closeLogsModal()">✕</button>
         </div>
         <div class="modal-body">
             <textarea id="logs-textarea" readonly style="height: 340px; background: #0f172a; color: #4ade80; font-family: monospace; font-size: 11px; padding: 12px; border-radius: 4px; resize: none;"></textarea>
@@ -645,8 +658,8 @@ HTML_TEMPLATE = """
 <div class="modal-backdrop" id="update-modal">
     <div class="modal-card">
         <div class="modal-header">
-            <span>Software & Video Extractor Updates</span>
-            <span style="cursor: pointer;" onclick="closeUpdateModal()">✕</span>
+            <span>Software &amp; Video Extractor Updates</span>
+            <button type="button" class="modal-close-btn" aria-label="Close updates modal" onclick="closeUpdateModal()">✕</button>
         </div>
         <div class="modal-body">
             <div id="update-status-box" style="padding: 12px; background: var(--win-hover); border: 1px solid #334155; border-radius: 4px; font-size: 12px;">
@@ -892,14 +905,14 @@ HTML_TEMPLATE = """
                         </div>
                     </div>
                     <div class="cell-actions" id="actions-${task.id}">
-                        <button class="row-action-btn" id="toggle-btn-${task.id}" onclick="toggleTask(${task.id})" title="Pause / Resume">
-                            <svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                        <button class="row-action-btn" id="toggle-btn-${task.id}" onclick="toggleTask(${task.id})" title="Pause / Resume" aria-label="Pause or resume task">
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
                         </button>
-                        <button class="row-action-btn" onclick="openDownloadFolder()" title="Open Folder">
-                            <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                        <button class="row-action-btn" onclick="openDownloadFolder()" title="Open Folder" aria-label="Open download folder">
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
                         </button>
-                        <button class="row-action-btn delete-btn" onclick="deleteTask(${task.id})" title="Delete this task">
-                            <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                        <button class="row-action-btn delete-btn" onclick="deleteTask(${task.id})" title="Delete this task" aria-label="Delete this task">
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
                         </button>
                     </div>
                 `;
@@ -947,19 +960,23 @@ HTML_TEMPLATE = """
                 if (isCompleted) {
                     toggleBtn.disabled = true;
                     toggleBtn.title = 'Completed';
-                    toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>';
+                    toggleBtn.setAttribute('aria-label', 'Completed');
+                    toggleBtn.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>';
                 } else if (isActive) {
                     toggleBtn.disabled = false;
                     toggleBtn.title = 'Pause this task';
-                    toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
+                    toggleBtn.setAttribute('aria-label', 'Pause this task');
+                    toggleBtn.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
                 } else if (isError) {
                     toggleBtn.disabled = false;
                     toggleBtn.title = 'Retry / Restart this task';
-                    toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>';
+                    toggleBtn.setAttribute('aria-label', 'Retry or restart this task');
+                    toggleBtn.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>';
                 } else {
                     toggleBtn.disabled = false;
                     toggleBtn.title = 'Start / Resume this task';
-                    toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+                    toggleBtn.setAttribute('aria-label', 'Start or resume this task');
+                    toggleBtn.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
                 }
             }
 

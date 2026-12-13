@@ -18,11 +18,6 @@ if exist "ffmpeg.exe" (
     copy /y "ffmpeg.exe" "dist\StreamVaultPro\ffmpeg.exe" >nul
 )
 
-if exist "cleaned_facebook_links.txt" (
-    echo Bundling cleaned_facebook_links.txt into dist directory...
-    copy /y "cleaned_facebook_links.txt" "dist\StreamVaultPro\cleaned_facebook_links.txt" >nul
-)
-
 echo Stripping redundant .py source files to prevent Windows Defender locks...
 powershell -NoProfile -Command "Get-ChildItem -Path 'dist\StreamVaultPro' -Recurse -Filter '*.py' | Remove-Item -Force"
 
