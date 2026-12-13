@@ -18,6 +18,11 @@ if exist "ffmpeg.exe" (
     copy /y "ffmpeg.exe" "dist\StreamVaultPro\ffmpeg.exe" >nul
 )
 
+if exist "ffprobe.exe" (
+    echo Bundling portable ffprobe.exe into dist directory...
+    copy /y "ffprobe.exe" "dist\StreamVaultPro\ffprobe.exe" >nul
+)
+
 echo Stripping redundant .py source files to prevent Windows Defender locks...
 powershell -NoProfile -Command "Get-ChildItem -Path 'dist\StreamVaultPro' -Recurse -Filter '*.py' | Remove-Item -Force"
 
