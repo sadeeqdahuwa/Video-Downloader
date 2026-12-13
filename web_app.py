@@ -50,41 +50,42 @@ HTML_TEMPLATE = """
     <link rel="icon" type="image/x-icon" href="/favicon.ico">
     <style>
         :root {
-            --win-bg: #f0f2f5;
-            --win-header: #e4e6eb;
-            --win-border: #cbd5e1;
-            --win-text: #0f172a;
-            --win-text-sub: #64748b;
-            --win-card: #ffffff;
-            --win-hover: #f1f5f9;
-            --win-active: #e2e8f0;
-            --accent-blue: #2563eb;
-            --accent-green: #16a34a;
-            --accent-amber: #d97706;
-            --accent-red: #dc2626;
-            --grid-line: #e2e8f0;
+            --win-bg: #0b0f19;
+            --win-header: #111827;
+            --win-border: #1e293b;
+            --win-text: #f1f5f9;
+            --win-text-sub: #94a3b8;
+            --win-card: #111827;
+            --win-input: #0f172a;
+            --win-hover: #1e293b;
+            --win-active: #334155;
+            --accent-blue: #3b82f6;
+            --accent-green: #22c55e;
+            --accent-amber: #f59e0b;
+            --accent-red: #ef4444;
+            --grid-line: #1e293b;
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Tahoma, sans-serif; }
-        body { background: #dcdfe4; color: var(--win-text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; user-select: none; font-size: 12px; }
+        body { background: var(--win-bg); color: var(--win-text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; user-select: none; font-size: 12px; }
 
         /* Window Container */
         .app-window {
-            background: #ffffff; width: 100%; height: 100%; display: flex; flex-direction: column;
-            border: 1px solid #94a3b8;
+            background: var(--win-bg); width: 100%; height: 100%; display: flex; flex-direction: column;
+            border: 1px solid var(--win-border);
         }
 
         /* Top Menu & Tab Strip */
         .app-header {
-            background: #eef1f5; border-bottom: 1px solid var(--win-border); display: flex; flex-direction: column;
+            background: var(--win-header); border-bottom: 1px solid var(--win-border); display: flex; flex-direction: column;
         }
         .app-menubar {
             height: 30px; display: flex; align-items: center; justify-content: space-between;
-            padding: 0 10px; border-bottom: 1px solid #dfe3ea; font-size: 12px; color: #1e293b;
+            padding: 0 10px; border-bottom: 1px solid var(--win-border); font-size: 12px; color: var(--win-text);
         }
         .app-title-tag { display: flex; align-items: center; gap: 8px; font-weight: 700; }
         .app-logo-badge {
-            width: 18px; height: 18px; background: linear-gradient(135deg, #2563eb, #7c3aed);
+            width: 18px; height: 18px; background: linear-gradient(135deg, #3b82f6, #8b5cf6);
             border-radius: 4px; display: flex; align-items: center; justify-content: center; color: white;
         }
         .app-logo-badge svg { width: 11px; height: 11px; fill: currentColor; }
@@ -93,40 +94,40 @@ HTML_TEMPLATE = """
             height: 36px; display: flex; align-items: flex-end; padding: 0 8px; gap: 4px;
         }
         .tab-btn {
-            height: 32px; padding: 0 22px; font-size: 12px; font-weight: 500; color: #475569;
+            height: 32px; padding: 0 22px; font-size: 12px; font-weight: 500; color: var(--win-text-sub);
             background: transparent; border: 1px solid transparent; border-bottom: none;
             border-top-left-radius: 4px; border-top-right-radius: 4px; cursor: pointer;
             display: flex; align-items: center; gap: 6px; transition: all 0.15s ease;
         }
-        .tab-btn:hover { background: #e2e8f0; color: #0f172a; }
+        .tab-btn:hover { background: var(--win-hover); color: var(--win-text); }
         .tab-btn.active {
-            background: #ffffff; color: var(--accent-blue); font-weight: 700;
-            border-color: var(--win-border); border-bottom: 1px solid #ffffff; position: relative; bottom: -1px;
+            background: var(--win-bg); color: var(--accent-blue); font-weight: 700;
+            border-color: var(--win-border); border-bottom: 1px solid var(--win-bg); position: relative; bottom: -1px;
         }
 
         /* Windows Action Toolstrip */
         .app-toolbar {
-            background: #f8fafc; padding: 5px 10px; display: flex; align-items: center;
+            background: var(--win-header); padding: 6px 10px; display: flex; align-items: center;
             gap: 5px; border-bottom: 1px solid var(--win-border); flex-wrap: wrap;
         }
         .tb-button {
             display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-            height: 30px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px;
-            font-size: 12px; font-weight: 500; color: #1e293b; cursor: pointer; transition: all 0.15s ease;
+            height: 30px; background: var(--win-hover); border: 1px solid #334155; border-radius: 4px;
+            font-size: 12px; font-weight: 500; color: var(--win-text); cursor: pointer; transition: all 0.15s ease;
         }
-        .tb-button:hover { background: #f1f5f9; border-color: #94a3b8; }
-        .tb-button:active { background: #e2e8f0; }
-        .tb-button:disabled { opacity: 0.45; cursor: not-allowed; background: #f8fafc; border-color: #e2e8f0; }
+        .tb-button:hover { background: #334155; border-color: #475569; }
+        .tb-button:active { background: #475569; }
+        .tb-button:disabled { opacity: 0.4; cursor: not-allowed; background: var(--win-header); border-color: var(--win-border); }
         
         .tb-button svg { width: 15px; height: 15px; flex-shrink: 0; }
         .tb-button.highlight {
-            font-weight: 700; color: #15803d; border-color: #86efac; background: #f0fdf4;
+            font-weight: 700; color: #4ade80; border-color: #166534; background: rgba(22, 101, 52, 0.25);
         }
-        .tb-button.highlight:hover { background: #dcfce7; border-color: #4ade80; }
-        .tb-separator { width: 1px; height: 20px; background: #cbd5e1; margin: 0 4px; }
+        .tb-button.highlight:hover { background: rgba(22, 101, 52, 0.45); border-color: #22c55e; }
+        .tb-separator { width: 1px; height: 20px; background: #334155; margin: 0 4px; }
 
         /* Main Workspace Container */
-        .app-body { flex: 1; display: flex; overflow: hidden; background: #ffffff; position: relative; }
+        .app-body { flex: 1; display: flex; overflow: hidden; background: var(--win-bg); position: relative; }
 
         /* View Panels */
         .view-panel { width: 100%; height: 100%; display: none; overflow: hidden; }
@@ -135,46 +136,47 @@ HTML_TEMPLATE = """
         /* --- DOWNLOAD COMPOSER VIEW --- */
         .composer-view {
             width: 100%; height: 100%; display: flex; flex-direction: column; padding: 20px 28px;
-            background: #f8fafc; overflow-y: auto;
+            background: var(--win-bg); overflow-y: auto;
         }
         .composer-card {
-            background: #ffffff; border: 1px solid var(--win-border); border-radius: 6px;
-            padding: 20px 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); max-width: 900px;
+            background: var(--win-card); border: 1px solid var(--win-border); border-radius: 8px;
+            padding: 20px 24px; box-shadow: 0 4px 16px rgba(0,0,0,0.35); max-width: 900px;
             display: flex; flex-direction: column; gap: 16px;
         }
         .composer-header-row { display: flex; justify-content: space-between; align-items: baseline; }
-        .composer-title { font-size: 14px; font-weight: 700; color: #0f172a; }
+        .composer-title { font-size: 14px; font-weight: 700; color: var(--win-text); }
         .badge-count {
-            font-size: 12px; font-weight: 700; background: #dbeafe; color: #1d4ed8;
-            padding: 3px 10px; border-radius: 12px;
+            font-size: 12px; font-weight: 700; background: rgba(59, 130, 246, 0.2); color: #60a5fa;
+            padding: 3px 10px; border-radius: 12px; border: 1px solid rgba(59, 130, 246, 0.35);
         }
 
         .composer-textarea {
-            width: 100%; height: 220px; padding: 12px 14px; border: 1px solid #cbd5e1;
-            border-radius: 4px; font-family: "Consolas", "JetBrains Mono", monospace;
+            width: 100%; height: 220px; padding: 12px 14px; border: 1px solid #334155;
+            border-radius: 6px; font-family: "Consolas", "JetBrains Mono", monospace;
             font-size: 12px; line-height: 1.6; resize: vertical; outline: none;
-            background: #ffffff; color: #0f172a;
+            background: var(--win-input); color: var(--win-text);
         }
-        .composer-textarea:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 2px rgba(37,99,235,0.15); }
+        .composer-textarea::placeholder { color: #64748b; }
+        .composer-textarea:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 2px rgba(59,130,246,0.25); }
 
-        .composer-btn-bar { display: flex; justify-content: space-between; align-items: center; }
-        .action-group-left { display: flex; gap: 8px; }
+        .composer-btn-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+        .action-group-left { display: flex; gap: 8px; flex-wrap: wrap; }
         .composer-btn {
-            height: 32px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 4px;
-            background: #ffffff; font-size: 12px; font-weight: 600; color: #334155; cursor: pointer;
-            display: inline-flex; align-items: center; gap: 6px;
+            height: 32px; padding: 0 14px; border: 1px solid #334155; border-radius: 5px;
+            background: var(--win-hover); font-size: 12px; font-weight: 600; color: var(--win-text); cursor: pointer;
+            display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s ease;
         }
-        .composer-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
-        .composer-btn.danger:hover { background: #fee2e2; border-color: #f87171; color: #b91c1c; }
+        .composer-btn:hover { background: #334155; border-color: #475569; }
+        .composer-btn.danger:hover { background: rgba(239, 68, 68, 0.2); border-color: #ef4444; color: #fca5a5; }
 
         .composer-grid-settings {
             display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 4px;
         }
         .setting-field { display: flex; flex-direction: column; gap: 6px; }
-        .setting-label { font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; }
+        .setting-label { font-size: 11px; font-weight: 700; color: var(--win-text-sub); text-transform: uppercase; letter-spacing: 0.5px; }
         .setting-select, .setting-input {
-            height: 34px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 4px;
-            font-size: 12px; background: #ffffff; color: #0f172a; outline: none;
+            height: 34px; padding: 0 10px; border: 1px solid #334155; border-radius: 5px;
+            font-size: 12px; background: var(--win-input); color: var(--win-text); outline: none;
         }
         .setting-select:focus, .setting-input:focus { border-color: var(--accent-blue); }
 
@@ -185,10 +187,10 @@ HTML_TEMPLATE = """
             height: 44px; background: linear-gradient(135deg, #2563eb, #1d4ed8);
             border: none; border-radius: 6px; color: #ffffff; font-size: 14px; font-weight: 700;
             display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-            cursor: pointer; box-shadow: 0 2px 4px rgba(37,99,235,0.25); transition: all 0.15s ease;
+            cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,0.35); transition: all 0.15s ease;
             margin-top: 8px;
         }
-        .btn-download-hero:hover { background: linear-gradient(135deg, #1d4ed8, #1e40af); transform: translateY(-1px); }
+        .btn-download-hero:hover { background: linear-gradient(135deg, #3b82f6, #2563eb); transform: translateY(-1px); }
         .btn-download-hero:active { transform: translateY(0); }
         .btn-download-hero svg { width: 18px; height: 18px; fill: currentColor; }
 
@@ -197,34 +199,34 @@ HTML_TEMPLATE = """
 
         /* Left Filter Sidebar */
         .app-sidebar {
-            width: 175px; background: #f8fafc; border-right: 1px solid var(--win-border);
+            width: 175px; background: var(--win-header); border-right: 1px solid var(--win-border);
             padding: 10px 8px; display: flex; flex-direction: column; gap: 3px; flex-shrink: 0;
         }
         .sb-category {
-            display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 4px;
-            font-size: 12px; color: #334155; cursor: pointer; border: 1px solid transparent;
+            display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 5px;
+            font-size: 12px; color: var(--win-text-sub); cursor: pointer; border: 1px solid transparent;
             transition: all 0.1s ease;
         }
-        .sb-category:hover { background: #f1f5f9; color: #0f172a; }
+        .sb-category:hover { background: var(--win-hover); color: var(--win-text); }
         .sb-category.active {
-            background: #2563eb; color: #ffffff; font-weight: 600;
+            background: var(--accent-blue); color: #ffffff; font-weight: 600;
         }
         .sb-category svg { width: 14px; height: 14px; flex-shrink: 0; fill: currentColor; }
         .sb-count {
             margin-left: auto; font-size: 11px; padding: 1px 6px; border-radius: 10px;
-            background: #e2e8f0; color: #475569; font-weight: 700;
+            background: var(--win-hover); color: var(--win-text-sub); font-weight: 700;
         }
         .sb-category.active .sb-count { background: rgba(255,255,255,0.25); color: #ffffff; }
 
         /* Main Data Grid */
         .grid-container {
-            flex: 1; display: flex; flex-direction: column; overflow: hidden; background: #ffffff;
+            flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--win-bg);
         }
         .grid-header {
             display: grid;
-            grid-template-columns: 46px 1fr 1.6fr 105px 75px 125px 230px 100px;
-            background: #f1f5f9; border-bottom: 1px solid var(--win-border);
-            font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;
+            grid-template-columns: 46px 1fr 1.6fr 105px 75px 125px 230px 105px;
+            background: var(--win-header); border-bottom: 1px solid var(--win-border);
+            font-size: 11px; font-weight: 700; color: var(--win-text-sub); text-transform: uppercase;
             letter-spacing: 0.5px; line-height: 32px; padding: 0 10px;
         }
         .grid-header > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -235,46 +237,47 @@ HTML_TEMPLATE = """
 
         .task-row {
             display: grid;
-            grid-template-columns: 46px 1fr 1.6fr 105px 75px 125px 230px 100px;
+            grid-template-columns: 46px 1fr 1.6fr 105px 75px 125px 230px 105px;
             padding: 8px 10px; border-bottom: 1px solid var(--grid-line);
             align-items: center; font-size: 12px; transition: background 0.1s;
         }
-        .task-row:hover { background: #f8fafc; }
+        .task-row:hover { background: var(--win-hover); }
 
         .cell-thumb {
-            width: 32px; height: 28px; background: #e2e8f0; border-radius: 3px;
-            display: flex; align-items: center; justify-content: center; color: #64748b;
+            width: 32px; height: 28px; background: var(--win-hover); border-radius: 4px;
+            display: flex; align-items: center; justify-content: center; color: var(--win-text-sub);
+            border: 1px solid #334155;
         }
         .cell-thumb svg { width: 16px; height: 16px; fill: currentColor; }
 
         .cell-source {
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 12px;
-            font-family: monospace; font-size: 11px; color: #64748b;
+            font-family: monospace; font-size: 11px; color: var(--win-text-sub);
         }
         .cell-title {
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 12px;
-            font-weight: 600; color: #0f172a;
+            font-weight: 600; color: var(--win-text);
         }
 
         .quality-pill {
-            display: inline-block; padding: 2px 7px; border-radius: 3px;
-            font-size: 10px; font-weight: 700; background: #f1f5f9; color: #475569;
-            border: 1px solid #cbd5e1; text-align: center;
+            display: inline-block; padding: 2px 7px; border-radius: 4px;
+            font-size: 10px; font-weight: 700; background: var(--win-hover); color: var(--win-text-sub);
+            border: 1px solid #334155; text-align: center;
         }
 
-        .cell-duration { color: #64748b; font-size: 11px; }
-        .cell-size { font-size: 11px; color: #334155; }
+        .cell-duration { color: var(--win-text-sub); font-size: 11px; }
+        .cell-size { font-size: 11px; color: #cbd5e1; }
 
         /* Progress Cell */
         .cell-progress { display: flex; flex-direction: column; gap: 4px; padding-right: 12px; }
         .progress-bar-bg {
-            width: 100%; height: 6px; background: #e2e8f0; border-radius: 3px; overflow: hidden;
+            width: 100%; height: 6px; background: #1e293b; border-radius: 3px; overflow: hidden;
         }
         .progress-bar-fill {
             height: 100%; background: var(--accent-green); width: 0%; transition: width 0.2s ease;
         }
         .progress-meta {
-            display: flex; justify-content: space-between; font-size: 10.5px; color: #475569;
+            display: flex; justify-content: space-between; font-size: 10.5px; color: var(--win-text-sub);
         }
         .status-badge {
             font-weight: 700;
@@ -283,51 +286,53 @@ HTML_TEMPLATE = """
         .status-badge.COMPLETED { color: var(--accent-green); }
         .status-badge.ERROR { color: var(--accent-red); }
         .status-badge.PAUSED { color: var(--accent-amber); }
-        .status-badge.QUEUED { color: #64748b; }
+        .status-badge.QUEUED { color: #94a3b8; }
 
         .cell-actions { display: flex; gap: 4px; }
         .row-action-btn {
-            width: 26px; height: 26px; border: 1px solid #cbd5e1; border-radius: 3px;
-            background: #ffffff; color: #475569; display: flex; align-items: center; justify-content: center;
+            width: 26px; height: 26px; border: 1px solid #334155; border-radius: 4px;
+            background: var(--win-hover); color: var(--win-text-sub); display: flex; align-items: center; justify-content: center;
             cursor: pointer; transition: all 0.1s;
         }
-        .row-action-btn:hover { background: #f1f5f9; color: #0f172a; border-color: #94a3b8; }
+        .row-action-btn:hover { background: #334155; color: var(--win-text); border-color: #475569; }
+        .row-action-btn.delete-btn:hover { background: rgba(239, 68, 68, 0.2); color: #f87171; border-color: #ef4444; }
+        .row-action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
         .row-action-btn svg { width: 13px; height: 13px; fill: currentColor; }
 
         .grid-empty-state {
             margin: auto; display: flex; flex-direction: column; align-items: center;
-            justify-content: center; gap: 12px; color: #94a3b8; padding: 60px 0;
+            justify-content: center; gap: 12px; color: #64748b; padding: 60px 0;
         }
-        .grid-empty-state svg { width: 44px; height: 44px; fill: #cbd5e1; }
+        .grid-empty-state svg { width: 44px; height: 44px; fill: #334155; }
         .grid-empty-state span { font-size: 13px; }
 
         /* Bottom Status Bar */
         .app-statusbar {
-            height: 26px; background: #f1f5f9; border-top: 1px solid var(--win-border);
-            display: flex; align-items: center; padding: 0 12px; font-size: 11px; color: #475569;
+            height: 26px; background: var(--win-header); border-top: 1px solid var(--win-border);
+            display: flex; align-items: center; padding: 0 12px; font-size: 11px; color: var(--win-text-sub);
             gap: 16px;
         }
         .sb-status-item { display: flex; align-items: center; gap: 6px; }
-        .sb-status-item.right { margin-left: auto; font-weight: 600; color: #16a34a; }
+        .sb-status-item.right { margin-left: auto; font-weight: 600; color: var(--accent-green); }
 
         /* Modals */
         .modal-backdrop {
-            position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: none;
+            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); display: none;
             align-items: center; justify-content: center; z-index: 1000;
         }
         .modal-card {
-            background: #ffffff; border: 1px solid #94a3b8; border-radius: 6px;
-            width: 640px; max-width: 95vw; box-shadow: 0 10px 25px rgba(0,0,0,0.2);
-            display: flex; flex-direction: column; overflow: hidden;
+            background: var(--win-card); border: 1px solid #334155; border-radius: 8px;
+            width: 640px; max-width: 95vw; box-shadow: 0 16px 36px rgba(0,0,0,0.5);
+            display: flex; flex-direction: column; overflow: hidden; color: var(--win-text);
         }
         .modal-header {
-            background: #f1f5f9; padding: 10px 16px; border-bottom: 1px solid #cbd5e1;
+            background: var(--win-hover); padding: 10px 16px; border-bottom: 1px solid var(--win-border);
             display: flex; align-items: center; justify-content: space-between;
-            font-size: 13px; font-weight: 700; color: #0f172a;
+            font-size: 13px; font-weight: 700; color: var(--win-text);
         }
         .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; max-height: 75vh; overflow-y: auto; }
         .modal-footer {
-            background: #f8fafc; padding: 10px 16px; border-top: 1px solid #cbd5e1;
+            background: var(--win-header); padding: 10px 16px; border-top: 1px solid var(--win-border);
             display: flex; justify-content: flex-end; gap: 8px;
         }
     </style>
@@ -446,19 +451,11 @@ HTML_TEMPLATE = """
                     <div class="composer-btn-bar">
                         <div class="action-group-left">
                             <button class="composer-btn" onclick="pasteClipboardToComposer()">
-                                <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; fill: #2563eb;"><path d="M19 2h-4.18C14.4.84 13.3 0 12 0c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z"/></svg>
+                                <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; fill: #60a5fa;"><path d="M19 2h-4.18C14.4.84 13.3 0 12 0c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z"/></svg>
                                 <span>Paste Link</span>
                             </button>
-                            <button class="composer-btn" onclick="loadCleanedFacebookLinks(true)" id="btn-load-remaining" style="background: #eff6ff; border-color: #3b82f6; color: #1d4ed8; font-weight: 600;" title="Load only the remaining unfinished links (skips already downloaded videos)">
-                                <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; fill: #2563eb;"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
-                                <span id="btn-load-remaining-text">Resume Remaining Links</span>
-                            </button>
-                            <button class="composer-btn" onclick="loadCleanedFacebookLinks(false)" title="Load all 546 Facebook links">
-                                <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; fill: #16a34a;"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-                                <span>Load All 546 Links</span>
-                            </button>
                             <label class="composer-btn" style="cursor: pointer;" title="Import links from any .txt or .csv file">
-                                <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; fill: #d97706;"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>
+                                <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; fill: #fbbf24;"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>
                                 <span>Load from File...</span>
                                 <input type="file" id="file-link-input" accept=".txt,.csv" style="display: none;" onchange="importLinksFromFile(event)">
                             </label>
@@ -648,10 +645,10 @@ HTML_TEMPLATE = """
             <span style="cursor: pointer;" onclick="closeUpdateModal()">✕</span>
         </div>
         <div class="modal-body">
-            <div id="update-status-box" style="padding: 12px; background: #f1f5f9; border-radius: 4px; font-size: 12px;">
+            <div id="update-status-box" style="padding: 12px; background: var(--win-hover); border: 1px solid #334155; border-radius: 4px; font-size: 12px;">
                 Checking for updates...
             </div>
-            <div style="border-top: 1px solid #cbd5e1; padding-top: 10px; margin-top: 6px;">
+            <div style="border-top: 1px solid var(--win-border); padding-top: 10px; margin-top: 6px;">
                 <strong>Dynamic Extractor Engine:</strong>
                 <p style="color: #64748b; font-size: 11px; margin-top: 4px;">
                     When video platforms update their video player algorithms, you can update extraction algorithms on-the-fly without reinstalling.
@@ -762,34 +759,6 @@ HTML_TEMPLATE = """
         const input = document.getElementById('composer-urls-input');
         input.value = '';
         updateComposerCount();
-    }
-
-    async function loadCleanedFacebookLinks(onlyRemaining = false) {
-        try {
-            const resp = await fetch('/api/cleaned_links');
-            const data = await resp.json();
-            const targetUrls = (onlyRemaining && data.remaining_urls) ? data.remaining_urls : data.urls;
-            if (targetUrls && targetUrls.length > 0) {
-                const input = document.getElementById('composer-urls-input');
-                input.value = targetUrls.join('\\n');
-                const badge = document.getElementById('composer-count-badge');
-                if (badge) {
-                    badge.textContent = `${targetUrls.length} link(s) detected`;
-                }
-                updateComposerCount();
-                if (onlyRemaining) {
-                    alert(`Loaded ${targetUrls.length} remaining links! (${data.completed_count || 0} already completed videos were automatically skipped).`);
-                }
-            } else {
-                if (onlyRemaining && data.completed_count > 0) {
-                    alert(`All ${data.completed_count} videos from this batch are already downloaded! View them in Tasks or History.`);
-                } else {
-                    alert('No saved links file found on disk.');
-                }
-            }
-        } catch (e) {
-            alert('Failed to load links: ' + e);
-        }
     }
 
     function importLinksFromFile(event) {
@@ -919,13 +888,13 @@ HTML_TEMPLATE = """
                         </div>
                     </div>
                     <div class="cell-actions" id="actions-${task.id}">
-                        <button class="row-action-btn" onclick="toggleTask(${task.id}, '${task.status}')" title="Pause / Resume">
+                        <button class="row-action-btn" id="toggle-btn-${task.id}" onclick="toggleTask(${task.id})" title="Pause / Resume">
                             <svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
                         </button>
                         <button class="row-action-btn" onclick="openDownloadFolder()" title="Open Folder">
                             <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
                         </button>
-                        <button class="row-action-btn" onclick="deleteTask(${task.id})" title="Delete">
+                        <button class="row-action-btn delete-btn" onclick="deleteTask(${task.id})" title="Delete this task">
                             <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
                         </button>
                     </div>
@@ -937,26 +906,57 @@ HTML_TEMPLATE = """
             const titleEl = document.getElementById('title-' + task.id);
             if (titleEl && task.title && titleEl.textContent !== task.title) {
                 titleEl.textContent = task.title;
-                titleEl.title = task.title;
+                titleEl.title = task.error_message ? `${task.title}\nError: ${task.error_message}` : task.title;
             }
 
             const pbar = document.getElementById('pbar-' + task.id);
             if (pbar) {
                 pbar.style.width = task.percent + '%';
-                if (task.status === 'ERROR') pbar.style.background = '#dc2626';
-                else if (task.status === 'COMPLETED') pbar.style.background = '#16a34a';
-                else pbar.style.background = '#2563eb';
+                if (task.status === 'ERROR') pbar.style.background = '#ef4444';
+                else if (task.status === 'COMPLETED') pbar.style.background = '#22c55e';
+                else if (task.status === 'PAUSED') pbar.style.background = '#f59e0b';
+                else pbar.style.background = '#3b82f6';
             }
 
             const badge = document.getElementById('badge-' + task.id);
             if (badge) {
                 badge.className = 'status-badge ' + task.status;
                 badge.textContent = `${task.status} (${task.percent}%)`;
+                if (task.error_message) badge.title = task.error_message;
             }
 
             const speed = document.getElementById('speed-' + task.id);
             if (speed) {
-                speed.textContent = task.speed !== '—' ? `${task.speed} • ETA ${task.eta}` : task.status;
+                if (task.status === 'ERROR' && task.error_message) {
+                    speed.textContent = task.error_message.slice(0, 28) + (task.error_message.length > 28 ? '…' : '');
+                    speed.title = task.error_message;
+                } else {
+                    speed.textContent = task.speed !== '—' ? `${task.speed} • ETA ${task.eta}` : task.status;
+                }
+            }
+
+            const toggleBtn = document.getElementById('toggle-btn-' + task.id);
+            if (toggleBtn) {
+                const isActive = ['DOWNLOADING', 'CONNECTING', 'QUEUED', 'POST_PROCESSING'].includes(task.status);
+                const isError = task.status === 'ERROR';
+                const isCompleted = task.status === 'COMPLETED';
+                if (isCompleted) {
+                    toggleBtn.disabled = true;
+                    toggleBtn.title = 'Completed';
+                    toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>';
+                } else if (isActive) {
+                    toggleBtn.disabled = false;
+                    toggleBtn.title = 'Pause this task';
+                    toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
+                } else if (isError) {
+                    toggleBtn.disabled = false;
+                    toggleBtn.title = 'Retry / Restart this task';
+                    toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>';
+                } else {
+                    toggleBtn.disabled = false;
+                    toggleBtn.title = 'Start / Resume this task';
+                    toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+                }
             }
 
             const dur = document.getElementById('dur-' + task.id);
@@ -1060,8 +1060,10 @@ HTML_TEMPLATE = """
         }
     }
 
-    async function toggleTask(taskId, currentStatus) {
-        if (['DOWNLOADING', 'CONNECTING', 'QUEUED'].includes(currentStatus)) {
+    async function toggleTask(taskId) {
+        const task = allTasks.find(t => t.id === taskId);
+        const currentStatus = task ? task.status : 'PAUSED';
+        if (['DOWNLOADING', 'CONNECTING', 'QUEUED', 'POST_PROCESSING'].includes(currentStatus)) {
             await fetch('/api/pause_task', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task_id: taskId }) });
         } else {
             await fetch('/api/resume_task', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task_id: taskId }) });
@@ -1070,7 +1072,11 @@ HTML_TEMPLATE = """
     }
 
     async function deleteTask(taskId) {
-        await fetch('/api/remove_task', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task_id: taskId }) });
+        const resp = await fetch('/api/remove_task', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task_id: taskId }) });
+        if (resp.ok) {
+            const row = document.getElementById('task-row-' + taskId);
+            if (row) row.remove();
+        }
         fetchStatus();
     }
 
@@ -1183,17 +1189,6 @@ HTML_TEMPLATE = """
         // Poll status every 1000ms
         setInterval(fetchStatus, 1000);
         fetchStatus();
-
-        // Check remaining links to update button text
-        fetch('/api/cleaned_links')
-            .then(r => r.json())
-            .then(d => {
-                if (d.remaining_count !== undefined) {
-                    const btn = document.getElementById('btn-load-remaining-text');
-                    if (btn) btn.textContent = `Resume Remaining (${d.remaining_count})`;
-                }
-            })
-            .catch(() => {});
     });
 </script>
 </body>
@@ -1378,7 +1373,7 @@ def pause_task_endpoint():
 def remove_task_endpoint():
     data = request.get_json() or {}
     task_id = int(data.get("task_id", 0))
-    downloader.delete_task(task_id)
+    downloader.remove_task(task_id)
     return jsonify({"success": True})
 
 

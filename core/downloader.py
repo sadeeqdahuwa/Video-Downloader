@@ -294,8 +294,9 @@ class Downloader:
             except Exception as e:
                 self.log(f"[Warning] Could not read tasks.json: {e}")
 
-        # If tasks.json was empty or missing, reconstruct from download_history.csv & cleaned_facebook_links.txt
-        if not loaded_tasks:
+        # Only reconstruct from history if tasks.json has never been created yet.
+        # If tasks.json exists and is empty ([]), the user explicitly cleared all tasks.
+        if not os.path.isfile(tasks_file):
             loaded_tasks = self._reconstruct_tasks_from_history()
 
         with self._lock:
@@ -351,38 +352,6 @@ class Downloader:
                 )
             )
             tid += 1
-
-        search_dirs = [
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            os.path.dirname(sys.executable),
-            os.getcwd(),
-        ]
-        links_file = None
-        for d in search_dirs:
-            p = os.path.join(d, "cleaned_facebook_links.txt")
-            if os.path.isfile(p):
-                links_file = p
-                break
-
-        if links_file:
-            try:
-                with open(links_file, "r", encoding="utf-8") as f:
-                    for line in f:
-                        line_u = line.strip()
-                        if line_u.startswith("http") and line_u not in downloaded_urls:
-                            tasks.append(
-                                TaskProgress(
-                                    id=tid,
-                                    url=line_u,
-                                    title=f"Video #{tid}",
-                                    status="PAUSED",
-                                    percent=0.0,
-                                    save_dir=get_default_download_dir(),
-                                )
-                            )
-                            tid += 1
-            except Exception:
-                pass
 
         return tasks
 
@@ -554,6 +523,8 @@ class Downloader:
                 if t.id == task_id:
                     if t.status in ("QUEUED", "CONNECTING", "DOWNLOADING", "POST_PROCESSING"):
                         t.status = "PAUSED"
+                        t.speed = "—"
+                        t.eta = "—"
                     self.save_tasks_to_disk()
                     return True
         return False
@@ -582,9 +553,9 @@ class Downloader:
             self.save_tasks_to_disk()
 
     def remove_task(self, task_id: int) -> None:
-        """Remove a task by ID."""
+        """Cancel if active and remove a task by ID."""
         with self._lock:
-            self._paused_task_ids.discard(task_id)
+            self._paused_task_ids.add(task_id)
             self.tasks = [t for t in self.tasks if t.id != task_id]
             self.save_tasks_to_disk()
 
