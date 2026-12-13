@@ -46,6 +46,7 @@ HTML_TEMPLATE = """
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b0f19">
     <title>{{ app_name }} - {{ app_tagline }}</title>
     <link rel="icon" type="image/x-icon" href="/favicon.ico">
     <style>
@@ -66,6 +67,7 @@ HTML_TEMPLATE = """
             --grid-line: #1e293b;
         }
 
+        html { color-scheme: dark; }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Tahoma, sans-serif; }
         body { background: var(--win-bg); color: var(--win-text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; user-select: none; font-size: 12px; }
 
@@ -215,6 +217,7 @@ HTML_TEMPLATE = """
         .sb-count {
             margin-left: auto; font-size: 11px; padding: 1px 6px; border-radius: 10px;
             background: var(--win-hover); color: var(--win-text-sub); font-weight: 700;
+            font-variant-numeric: tabular-nums;
         }
         .sb-category.active .sb-count { background: rgba(255,255,255,0.25); color: #ffffff; }
 
@@ -265,8 +268,8 @@ HTML_TEMPLATE = """
             border: 1px solid #334155; text-align: center;
         }
 
-        .cell-duration { color: var(--win-text-sub); font-size: 11px; }
-        .cell-size { font-size: 11px; color: #cbd5e1; }
+        .cell-duration { color: var(--win-text-sub); font-size: 11px; font-variant-numeric: tabular-nums; }
+        .cell-size { font-size: 11px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
 
         /* Progress Cell */
         .cell-progress { display: flex; flex-direction: column; gap: 4px; padding-right: 12px; }
@@ -278,6 +281,7 @@ HTML_TEMPLATE = """
         }
         .progress-meta {
             display: flex; justify-content: space-between; font-size: 10.5px; color: var(--win-text-sub);
+            font-variant-numeric: tabular-nums;
         }
         .status-badge {
             font-weight: 700;
