@@ -27,7 +27,11 @@ if sys.platform == "win32":
             sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+import re
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlparse
+
+import yt_dlp
 from flask import Flask, jsonify, render_template_string, request, send_file
 
 # Add project root to path
@@ -510,6 +514,11 @@ HTML_TEMPLATE = """
                     </div>
 
                     <div class="setting-field">
+                        <label class="setting-label">Stop at link (optional) — for profile/page links</label>
+                        <input type="text" id="composer-stop-at" class="setting-input" placeholder="Paste a video link. When expanding a page/profile, it will stop when this link is found.">
+                    </div>
+
+                    <div class="setting-field">
                         <label class="setting-label">Save To Folder</label>
                         <div class="folder-row">
                             <input type="text" id="composer-save-dir" class="setting-input" value="{{ default_dir }}">
@@ -517,10 +526,16 @@ HTML_TEMPLATE = """
                         </div>
                     </div>
 
-                    <button class="btn-download-hero" onclick="submitComposerDownload()">
-                        <svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
-                        <span>Download Now</span>
-                    </button>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <button class="btn-download-hero" onclick="submitComposerDownload()" style="flex:1; min-width:220px;">
+                            <svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
+                            <span>Download Now</span>
+                        </button>
+                        <button class="composer-btn" onclick="expandPageLinks()" style="min-width:220px; height:42px; font-size:12px; font-weight:700;">
+                            Get Videos From Page/Profile
+                        </button>
+                    </div>
+                    <p id="expand-status" style="font-size:11px; color:#64748b; min-height:16px;"></p>
                 </div>
             </div>
         </div>
@@ -794,6 +809,53 @@ HTML_TEMPLATE = """
             }
         };
         reader.readAsText(file);
+    }
+
+    // --- EXPAND PAGE/PROFILE LINKS (yt-dlp) ---
+    async function expandPageLinks() {
+        const input = document.getElementById('composer-urls-input');
+        const stopInput = document.getElementById('composer-stop-at');
+        const statusEl = document.getElementById('expand-status');
+        const urls = extractUrls(input.value);
+
+        if (urls.length === 0) {
+            alert('Paste a public profile/page/channel URL first (TikTok/Instagram/Facebook/YouTube etc.).');
+            return;
+        }
+
+        const stopAt = (stopInput?.value || '').trim();
+        statusEl.textContent = 'Scanning page/profile for videos... this can take a moment for large pages.';
+
+        try {
+            const resp = await fetch('/api/expand_links', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    urls: urls,
+                    stop_at: stopAt,
+                    max_items: 5000
+                })
+            });
+            const data = await resp.json();
+            if (!resp.ok || data.error) {
+                throw new Error(data.error || ('HTTP ' + resp.status));
+            }
+
+            const found = Array.isArray(data.urls) ? data.urls : [];
+            const existing = extractUrls(input.value);
+            const merged = Array.from(new Set([...existing, ...found]));
+            input.value = merged.join('\n');
+            updateComposerCount();
+
+            const stoppedText = data.stopped_at_link ? ' (stopped at stop-link)' : '';
+            statusEl.textContent = `Found ${found.length} video link(s)${stoppedText}. Total in box: ${merged.length}.`;
+            if (found.length === 0) {
+                alert('No video links found. Make sure the page is public and the URL is correct. If the platform blocks this network, try again later.');
+            }
+        } catch (e) {
+            statusEl.textContent = 'Failed to expand links: ' + e.message;
+            alert('Failed to expand page/profile links: ' + e.message);
+        }
     }
 
     // --- SUBMIT DOWNLOADS ---
@@ -1322,6 +1384,219 @@ def get_cleaned_links():
         "count": len(all_urls),
         "remaining_count": len(remaining_urls),
         "completed_count": len(completed_urls),
+    })
+
+
+def _normalize_video_url_for_compare(raw_url: str) -> str:
+    """Normalize URLs so stop-at matching works across tracking params/www/mobile variants."""
+    value = (raw_url or "").strip()
+    if not value:
+        return ""
+    if not re.match(r"^https?://", value, re.IGNORECASE):
+        value = "https://" + value
+    try:
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        if host.startswith("m."):
+            host = host[2:]
+        if host.startswith("web."):
+            host = host[4:]
+
+        path = parsed.path or "/"
+        if len(path) > 1 and path.endswith("/"):
+            path = path[:-1]
+
+        # Drop common tracking params but keep meaningful IDs like v=...
+        drop_keys = {
+            "fbclid", "gclid", "igshid", "igsh", "utm_source", "utm_medium",
+            "utm_campaign", "utm_term", "utm_content", "ttclid", "feature",
+            "mibextid", "rdid", "share_url", "_r", "_t"
+        }
+        kept = []
+        for k, v in parse_qsl(parsed.query, keep_blank_values=True):
+            lk = k.lower()
+            if lk in drop_keys:
+                continue
+            if host.endswith("facebook.com") and (lk.startswith("__cft__") or lk.startswith("__tn__") or lk == "ref"):
+                continue
+            kept.append((k, v))
+        kept.sort()
+        query = urlencode(kept, doseq=True)
+        return f"{host}{path}?{query}" if query else f"{host}{path}"
+    except Exception:
+        return value.strip().lower()
+
+
+def _extract_entry_url(entry: dict, parent_url: str = "") -> str:
+    """Best-effort URL extraction from yt-dlp flat entries."""
+    if not isinstance(entry, dict):
+        return ""
+    for key in ("webpage_url", "original_url", "url"):
+        val = entry.get(key)
+        if isinstance(val, str) and val.startswith("http"):
+            return val
+
+    # Fallback: build URL from ie_key/id when possible
+    ie_key = str(entry.get("ie_key") or "").lower()
+    vid = str(entry.get("id") or "").strip()
+    extractor = str(entry.get("extractor") or entry.get("extractor_key") or "").lower()
+    uploader = str(entry.get("uploader_id") or entry.get("uploader") or entry.get("channel") or "").strip()
+    if uploader.startswith("@"):
+        uploader = uploader[1:]
+
+    if vid:
+        if "tiktok" in ie_key or "tiktok" in extractor:
+            if uploader:
+                return f"https://www.tiktok.com/@{uploader}/video/{vid}"
+            return f"https://www.tiktok.com/video/{vid}"
+        if "instagram" in ie_key or "instagram" in extractor:
+            return f"https://www.instagram.com/reel/{vid}/"
+        if "facebook" in ie_key or "facebook" in extractor:
+            if vid.isdigit():
+                return f"https://www.facebook.com/watch/?v={vid}"
+
+    # Last resort: if parent is a direct URL and no entries, return parent
+    if isinstance(entry.get("url"), str) and entry.get("url").startswith("http"):
+        return entry["url"]
+    return ""
+
+
+def _expand_video_links_from_page(page_url: str, stop_at: str = "", max_items: int = 2000) -> dict:
+    """Use yt-dlp extract_flat to collect video links from a profile/page/playlist URL."""
+    stop_norm = _normalize_video_url_for_compare(stop_at)
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": True,
+        "noplaylist": False,
+        "ignoreerrors": True,
+        "socket_timeout": 30,
+        "retries": 2,
+    }
+
+    collected = []
+    seen = set()
+    stopped = False
+    scanned_entries = 0
+    source_title = ""
+
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(page_url, download=False)
+
+    if not info:
+        return {"urls": [], "stopped_at_link": False, "scanned_entries": 0, "source_title": ""}
+
+    source_title = str(info.get("title") or info.get("webpage_url_basename") or "")
+
+    # Direct single video page
+    if info.get("_type") not in ("playlist", "multi_video") and not info.get("entries"):
+        direct = _extract_entry_url(info, page_url) or page_url
+        norm = _normalize_video_url_for_compare(direct)
+        if norm and (not stop_norm or norm != stop_norm):
+            collected.append(direct)
+        return {"urls": collected, "stopped_at_link": bool(stop_norm and norm == stop_norm), "scanned_entries": 1, "source_title": source_title}
+
+    entries = info.get("entries") or []
+    for entry in entries:
+        if entry is None:
+            continue
+        scanned_entries += 1
+        url = _extract_entry_url(entry, page_url)
+        if not url:
+            continue
+        norm = _normalize_video_url_for_compare(url)
+        if not norm:
+            continue
+        if stop_norm and norm == stop_norm:
+            stopped = True
+            break
+        if norm in seen:
+            continue
+        seen.add(norm)
+        collected.append(url)
+        if len(collected) >= max_items:
+            break
+
+    return {
+        "urls": collected,
+        "stopped_at_link": stopped,
+        "scanned_entries": scanned_entries,
+        "source_title": source_title,
+    }
+
+
+@app.route("/api/expand_links", methods=["POST"])
+def expand_links():
+    data = request.get_json() or {}
+    raw_urls = data.get("urls", [])
+    stop_at = str(data.get("stop_at", "") or "").strip()
+    max_items = int(data.get("max_items", 5000) or 5000)
+    max_items = max(1, min(max_items, 20000))
+
+    if not isinstance(raw_urls, list) or not raw_urls:
+        return jsonify({"error": "No URLs provided"}), 400
+
+    # Normalize/de-dupe input URLs
+    input_urls = []
+    seen_inputs = set()
+    for u in raw_urls:
+        if not isinstance(u, str):
+            continue
+        s = u.strip()
+        if not s:
+            continue
+        if not re.match(r"^https?://", s, re.IGNORECASE):
+            s = "https://" + s
+        key = _normalize_video_url_for_compare(s)
+        if key in seen_inputs:
+            continue
+        seen_inputs.add(key)
+        input_urls.append(s)
+
+    if not input_urls:
+        return jsonify({"error": "No valid URLs provided"}), 400
+
+    all_urls = []
+    seen_out = set()
+    stopped_at_link = False
+    per_source = []
+
+    for src in input_urls:
+        try:
+            result = _expand_video_links_from_page(src, stop_at=stop_at, max_items=max_items - len(all_urls))
+            per_source.append({
+                "source": src,
+                "count": len(result.get("urls", [])),
+                "stopped_at_link": bool(result.get("stopped_at_link")),
+                "title": result.get("source_title", ""),
+            })
+            for u in result.get("urls", []):
+                norm = _normalize_video_url_for_compare(u)
+                if not norm or norm in seen_out:
+                    continue
+                seen_out.add(norm)
+                all_urls.append(u)
+                if len(all_urls) >= max_items:
+                    break
+            if result.get("stopped_at_link"):
+                stopped_at_link = True
+                break
+            if len(all_urls) >= max_items:
+                break
+        except Exception as e:
+            per_source.append({"source": src, "count": 0, "error": str(e)})
+            downloader.log(f"Expand links error for {src}: {e}")
+
+    return jsonify({
+        "success": True,
+        "urls": all_urls,
+        "count": len(all_urls),
+        "stopped_at_link": stopped_at_link,
+        "sources": per_source,
+        "stop_at": stop_at,
     })
 
 
