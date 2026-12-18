@@ -112,6 +112,7 @@ class TaskProgress:
     error_message: str = ""
     save_dir: str = ""
     format_str: str = "bestvideo+bestaudio/best"
+    page_name: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -135,6 +136,7 @@ class TaskProgress:
             error_message=str(data.get("error_message", "")),
             save_dir=str(data.get("save_dir", "")),
             format_str=str(data.get("format_str", "bestvideo+bestaudio/best")),
+            page_name=str(data.get("page_name", "")),
         )
 
 
@@ -349,6 +351,7 @@ class Downloader:
                     downloaded_bytes=row.get("File Size") or "—",
                     filename=row.get("Saved Filename") or "",
                     save_dir=row.get("File Path") or get_default_download_dir(),
+                    page_name=row.get("Page / Profile Name") or "",
                 )
             )
             tid += 1
@@ -424,6 +427,7 @@ class Downloader:
         format_str: str = "bestvideo+bestaudio/best",
         custom_title: str = "",
         max_parallel: int = 4,
+        page_names: dict[str, str] | None = None,
     ) -> None:
         """Add new URLs to the queue and begin processing."""
         def _normalize(u: str) -> str:
@@ -442,6 +446,7 @@ class Downloader:
         if not url_list:
             raise ValueError("No valid URLs provided to download.")
 
+        page_names = page_names or {}
         new_tasks = []
         with self._lock:
             existing_by_url = {t.url: t for t in self.tasks}
@@ -457,6 +462,8 @@ class Downloader:
                     existing.error_message = ""
                     existing.save_dir = save_dir
                     existing.format_str = format_str
+                    if page_names.get(u):
+                        existing.page_name = str(page_names[u])
                     new_tasks.append(existing)
                     continue
 
@@ -467,6 +474,7 @@ class Downloader:
                     status="QUEUED",
                     save_dir=save_dir,
                     format_str=format_str,
+                    page_name=str(page_names.get(u, "") or ""),
                 )
                 self._next_id += 1
                 self.tasks.append(task)
@@ -779,6 +787,7 @@ class Downloader:
                                     "raw_title": task.raw_title or task.title,
                                     "description": task.description,
                                     "url": task.url,
+                                    "page_name": task.page_name,
                                     "size": task.total_bytes,
                                     "duration": task.duration_str,
                                     "format": task.format_str,

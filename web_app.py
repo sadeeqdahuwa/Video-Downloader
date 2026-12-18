@@ -700,6 +700,7 @@ HTML_TEMPLATE = """
     let currentFilter = 'All';
     let isPolling = false;
     let allTasks = [];
+    let pageNameByUrl = {};
 
     // --- TAB SWITCHING ---
     function switchTab(tab) {
@@ -790,6 +791,7 @@ HTML_TEMPLATE = """
     function clearComposer() {
         const input = document.getElementById('composer-urls-input');
         input.value = '';
+        pageNameByUrl = {};
         updateComposerCount();
     }
 
@@ -844,11 +846,39 @@ HTML_TEMPLATE = """
             const found = Array.isArray(data.urls) ? data.urls : [];
             const existing = extractUrls(input.value);
             const merged = Array.from(new Set([...existing, ...found]));
-            input.value = merged.join('\n');
+            input.value = merged.join('\\n');
+
+            // Remember which page/profile each expanded video came from so the
+            // Excel tracker can store the page name with every download.
+            const sources = Array.isArray(data.sources) ? data.sources : [];
+            let mappedFromSource = false;
+            for (const src of sources) {
+                const pageName = ((src && (src.title || src.source)) || '').trim();
+                const srcUrls = Array.isArray(src && src.urls) ? src.urls : [];
+                if (pageName && srcUrls.length) {
+                    for (const u of srcUrls) pageNameByUrl[u] = pageName;
+                    mappedFromSource = true;
+                }
+            }
+            if (!mappedFromSource && found.length) {
+                const fallbackName = ((sources[0] && (sources[0].title || sources[0].source)) || '').trim();
+                if (fallbackName) {
+                    for (const u of found) pageNameByUrl[u] = fallbackName;
+                }
+            }
+            const keptPageNames = {};
+            for (const u of merged) {
+                if (pageNameByUrl[u]) keptPageNames[u] = pageNameByUrl[u];
+            }
+            pageNameByUrl = keptPageNames;
+
             updateComposerCount();
 
             const stoppedText = data.stopped_at_link ? ' (stopped at stop-link)' : '';
-            statusEl.textContent = `Found ${found.length} video link(s)${stoppedText}. Total in box: ${merged.length}.`;
+            const pageText = Object.keys(pageNameByUrl).length
+                ? ' Page name will be saved in the tracker.'
+                : '';
+            statusEl.textContent = `Found ${found.length} video link(s)${stoppedText}. Total in box: ${merged.length}.${pageText}`;
             if (found.length === 0) {
                 alert('No video links found. Make sure the page is public and the URL is correct. If the platform blocks this network, try again later.');
             }
@@ -881,12 +911,14 @@ HTML_TEMPLATE = """
                     quality: quality,
                     parallel: parallel,
                     save_dir: saveDir,
+                    page_names: pageNameByUrl,
                 })
             });
             const data = await resp.json();
             if (data.success) {
                 // Clear composer
                 input.value = '';
+                pageNameByUrl = {};
                 updateComposerCount();
                 // Switch immediately to Tasks tab to view progress!
                 switchTab('tasks');
@@ -1219,28 +1251,71 @@ HTML_TEMPLATE = """
     }
     function closeUpdateModal() { document.getElementById('update-modal').style.display = 'none'; }
 
+    function escapeHtml(value) {
+        return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+        });
+    }
+
     async function checkUpdates() {
         const box = document.getElementById('update-status-box');
         box.innerHTML = 'Checking GitHub releases for updates...';
         try {
             const resp = await fetch('/api/check_update');
             const data = await resp.json();
-            if (data.has_update) {
-                box.innerHTML = `
-                    <strong style="color: #16a34a;">New Version Available: v${data.latest_version}</strong><br>
-                    <span style="color: #64748b;">Current version: ${data.current_version}</span><br>
-                    <button class="composer-btn" style="margin-top: 8px; background: #2563eb; color: white;" onclick="applyUpdate('${data.download_url}')">
-                        Download & Apply Update Automatically
+            const latest = escapeHtml(data.latest_version || 'unknown');
+            const current = escapeHtml(data.current_version || '1.0.0');
+            const hasUpdate = Boolean(data.has_update);
+            const heading = hasUpdate
+                ? `New Upload Available: v${latest}`
+                : `You are up to date (v${current})`;
+            const buttonLabel = hasUpdate
+                ? 'Download & Apply Latest Upload'
+                : 'Download / Re-apply Latest Upload';
+            const notesLink = data.release_page
+                ? `<a href="${escapeHtml(data.release_page)}" target="_blank" rel="noopener" style="margin-top:8px; color:#2563eb; font-size:12px;">View release notes</a>`
+                : '';
+            const errorText = data.error
+                ? `<div style="margin-top:8px; color:#dc2626;">${escapeHtml(data.error)}</div>`
+                : '';
+
+            box.innerHTML = `
+                <strong style="color: #16a34a;">${heading}</strong><br>
+                <span style="color: #64748b;">Installed: ${current} &nbsp;|&nbsp; Latest upload: ${latest}</span><br>
+                <div style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                    <button class="composer-btn" style="background: #2563eb; color: white;" onclick="applyLatestUpdate()">
+                        ${buttonLabel}
                     </button>
-                `;
-            } else {
-                box.innerHTML = `
-                    <strong style="color: #16a34a;">✓ Up to Date!</strong><br>
-                    You are running the latest version (${data.current_version || '1.0.0'}).
-                `;
-            }
+                    ${notesLink}
+                </div>
+                <p style="color: #64748b; font-size: 11px; margin-top: 8px;">
+                    Downloads the newest release from GitHub and updates this app in place — no manual reinstall needed.
+                </p>
+                ${errorText}
+            `;
         } catch (e) {
-            box.innerHTML = 'Unable to check for updates: ' + e;
+            box.innerHTML = 'Unable to check for updates: ' + escapeHtml(e.message || e);
+        }
+    }
+
+    async function applyLatestUpdate() {
+        if (!confirm('Download the latest upload and apply it now? The app will close, update, and relaunch automatically.')) return;
+        const box = document.getElementById('update-status-box');
+        box.innerHTML = 'Downloading the latest upload from GitHub... please wait.';
+        try {
+            const resp = await fetch('/api/apply_latest', { method: 'POST' });
+            const data = await resp.json();
+            if (!resp.ok || data.success === false) {
+                throw new Error(data.error || ('HTTP ' + resp.status));
+            }
+            box.innerHTML = `
+                <strong style="color: #16a34a;">Update started successfully.</strong><br>
+                <span style="color: #64748b;">Version v${escapeHtml(data.latest_version || '')} is being applied. The app will restart in a moment.</span>
+            `;
+            alert('Update started in background. The app will relaunch shortly.');
+        } catch (e) {
+            box.innerHTML = 'Update failed: ' + escapeHtml(e.message || e);
+            alert('Could not start the update: ' + (e.message || e));
         }
     }
 
@@ -1567,11 +1642,13 @@ def expand_links():
     for src in input_urls:
         try:
             result = _expand_video_links_from_page(src, stop_at=stop_at, max_items=max_items - len(all_urls))
+            source_urls = list(result.get("urls", []))
             per_source.append({
                 "source": src,
-                "count": len(result.get("urls", [])),
+                "count": len(source_urls),
                 "stopped_at_link": bool(result.get("stopped_at_link")),
                 "title": result.get("source_title", ""),
+                "urls": source_urls,
             })
             for u in result.get("urls", []):
                 norm = _normalize_video_url_for_compare(u)
@@ -1607,6 +1684,11 @@ def start_download():
     quality = data.get("quality", "Best Quality")
     parallel = int(data.get("parallel", 4))
     save_dir = data.get("save_dir", "").strip() or get_default_download_dir()
+    raw_page_names = data.get("page_names", {})
+    page_names = {
+        str(k): str(v or "")
+        for k, v in raw_page_names.items()
+    } if isinstance(raw_page_names, dict) else {}
 
     if not urls:
         return jsonify({"error": "No URLs provided"}), 400
@@ -1620,6 +1702,7 @@ def start_download():
         save_dir=save_dir,
         format_str=format_str,
         max_parallel=parallel,
+        page_names=page_names,
     )
     return jsonify({"success": True})
 
@@ -1713,7 +1796,9 @@ def open_tracker_endpoint():
     data = request.get_json() or {}
     folder = data.get("folder", "").strip() or get_default_download_dir()
     os.makedirs(folder, exist_ok=True)
-    from core.history_tracker import get_tracker_path, record_download_history
+    import threading
+
+    from core.history_tracker import get_tracker_path, migrate_tracker, record_download_history
     xlsx_path = get_tracker_path(folder)
     if not os.path.isfile(xlsx_path):
         record_download_history({
@@ -1723,11 +1808,22 @@ def open_tracker_endpoint():
             "raw_title": "",
             "description": "This Excel spreadsheet automatically tracks all downloaded video URLs, clean filenames, and full description captions.",
             "url": "https://github.com/sadeeqdahuwa/Video-Downloader",
+            "page_name": "System",
             "size": "—",
             "duration": "—",
             "format": "System",
             "file_path": folder,
         }, folder)
+
+    migration = migrate_tracker(folder)
+    if migration.get("changed"):
+        from core.history_tracker import sync_tracker_to_cloud
+        threading.Thread(
+            target=sync_tracker_to_cloud,
+            args=(downloader.log,),
+            daemon=True,
+        ).start()
+
     if sys.platform == "win32":
         try:
             os.startfile(xlsx_path)
@@ -1756,6 +1852,24 @@ def apply_update_endpoint():
     download_url = data.get("download_url", "")
     from core.updater import download_and_apply_update
     res = download_and_apply_update(download_url, log_callback=downloader.log)
+    return jsonify(res)
+
+
+@app.route("/api/apply_latest", methods=["POST"])
+def apply_latest_endpoint():
+    """One-click: find the newest GitHub release, download it, and apply in place."""
+    from core.updater import check_for_app_updates, download_and_apply_update
+
+    info = check_for_app_updates()
+    download_url = str(info.get("download_url") or "")
+    if not download_url.startswith(("http://", "https://")):
+        return jsonify({
+            "success": False,
+            "error": info.get("error") or "No downloadable release asset was found.",
+        }), 502
+
+    res = download_and_apply_update(download_url, log_callback=downloader.log)
+    res["latest_version"] = info.get("latest_version", "")
     return jsonify(res)
 
 
