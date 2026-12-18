@@ -167,43 +167,39 @@ def download_and_apply_update(
         _log(f"Target directory: {target_app_dir}")
         _log(f"Staging directory: {source_dir}")
 
-        # Create Windows self-update script
-        updater_bat = os.path.join(temp_dir, "apply_update.bat")
+        # Create a detached Windows self-update script.  PowerShell is used
+        # instead of a .bat because cmd's timeout/pipe behaviour is unreliable
+        # in a detached process with no console.
+        updater_script = os.path.join(temp_dir, "apply_update.ps1")
         pid = os.getpid()
 
-        if is_frozen:
-            relaunch_cmd = f'start "" "{target_exe}"'
-        else:
-            main_script = os.path.join(target_app_dir, "web_app.py")
-            relaunch_cmd = f'start "" "{target_exe}" "{main_script}"'
+        def _ps_quote(value: str) -> str:
+            return "'" + str(value).replace("'", "''") + "'"
 
-        bat_content = f"""@echo off
-chcp 65001 >nul
-echo =======================================================
-echo StreamVault Pro - Applying Automatic Update
-echo =======================================================
-echo Waiting for application (PID {pid}) to completely close...
-:wait_loop
-tasklist /fi "pid eq {pid}" 2>nul | find "{pid}" >nul
-if %errorlevel% equ 0 (
-    timeout /t 1 /nobreak >nul
-    goto wait_loop
-)
+        ps_source = _ps_quote(source_dir)
+        ps_target = _ps_quote(target_app_dir)
+        ps_exe = _ps_quote(target_exe)
+        ps_log = _ps_quote(os.path.join(temp_dir, "update_log.txt"))
 
-:: Overwrite files in target directory
-echo Copying new application files...
-xcopy /s /e /y /q "{source_dir}\\*" "{target_app_dir}\\"
+        ps_content = f"""$ErrorActionPreference = 'Stop'
+function Write-UpdateLog($message) {{
+    Add-Content -LiteralPath {ps_log} -Value ("$(Get-Date -Format s) " + $message)
+}}
 
-echo Relaunching StreamVault Pro...
-{relaunch_cmd}
+Write-UpdateLog "Waiting for StreamVault Pro (PID {pid}) to exit..."
+while (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{
+    Start-Sleep -Milliseconds 500
+}}
 
-:: Clean up updater folder after short delay
-timeout /t 3 /nobreak >nul
-(goto) 2>nul & rd /s /q "{temp_dir}"
-exit
+Write-UpdateLog "Copying new application files..."
+Get-ChildItem -LiteralPath {ps_source} -Force | Copy-Item -Destination {ps_target} -Recurse -Force
+
+Write-UpdateLog "Relaunching StreamVault Pro..."
+Start-Process -FilePath {ps_exe} -WorkingDirectory {ps_target}
+Write-UpdateLog "Update applied successfully."
 """
-        with open(updater_bat, "w", encoding="utf-8") as bf:
-            bf.write(bat_content)
+        with open(updater_script, "w", encoding="utf-8") as pf:
+            pf.write(ps_content)
 
         _log("Update ready. Spawning background updater and restarting application...")
 
@@ -212,8 +208,18 @@ exit
             DETACHED_PROCESS = 0x00000008
             CREATE_NEW_PROCESS_GROUP = 0x00000200
             subprocess.Popen(
-                ["cmd.exe", "/c", updater_bat],
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    updater_script,
+                ],
                 creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 close_fds=True,
             )
 
