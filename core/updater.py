@@ -203,10 +203,10 @@ Write-UpdateLog "Update applied successfully."
 
         _log("Update ready. Spawning background updater and restarting application...")
 
-        # Spawn detached process
+        # Spawn the updater with redirected std handles.  On Windows, passing
+        # DETACHED_PROCESS/CREATE_NO_WINDOW to PowerShell prevents the script
+        # from running at all; plain Popen with DEVNULL survives app exit.
         if sys.platform == "win32":
-            DETACHED_PROCESS = 0x00000008
-            CREATE_NEW_PROCESS_GROUP = 0x00000200
             subprocess.Popen(
                 [
                     "powershell.exe",
@@ -216,7 +216,6 @@ Write-UpdateLog "Update applied successfully."
                     "-File",
                     updater_script,
                 ],
-                creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
