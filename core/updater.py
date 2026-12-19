@@ -21,11 +21,34 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from typing import Any, Callable
 
 from core.config import APP_VERSION
+
+_update_state: dict[str, Any] = {
+    "active": False,
+    "phase": "idle",
+    "percent": 0,
+    "message": "",
+    "error": "",
+    "success": None,
+    "downloaded_bytes": 0,
+    "total_bytes": 0,
+}
+_update_lock = threading.Lock()
+
+
+def get_update_status() -> dict[str, Any]:
+    with _update_lock:
+        return dict(_update_state)
+
+
+def _set_update_state(**kwargs: Any) -> None:
+    with _update_lock:
+        _update_state.update(kwargs)
 
 REPO_OWNER = "sadeeqdahuwa"
 REPO_NAME = "Video-Downloader"
@@ -114,6 +137,7 @@ def download_and_apply_update(
             print(f"[AUTO-UPDATER] {msg}")
 
     try:
+        _set_update_state(active=True, phase='starting', percent=1, message='Preparing update...', error='', success=None, downloaded_bytes=0, total_bytes=0)
         _log(f"Downloading update package from {download_url}...")
         temp_dir = os.path.join(tempfile.gettempdir(), "StreamVaultPro_Update")
         if os.path.exists(temp_dir):
@@ -132,16 +156,48 @@ def download_and_apply_update(
             local_source = urllib.request.url2pathname(urllib.parse.urlparse(local_source).path)
         if local_source and os.path.isfile(local_source):
             _log(f"Using local update package: {local_source}")
-            shutil.copy2(local_source, zip_dest)
+            total = os.path.getsize(local_source)
+            _set_update_state(phase='copying', percent=5, message='Copying local update ZIP...', total_bytes=total, downloaded_bytes=0)
+            copied = 0
+            with open(local_source, 'rb') as src, open(zip_dest, 'wb') as dst:
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    dst.write(chunk)
+                    copied += len(chunk)
+                    pct = 5 + int((copied / max(total, 1)) * 55)
+                    _set_update_state(phase='copying', percent=min(60, pct), message=f'Copying local update ZIP... {copied // (1024*1024)} MB', downloaded_bytes=copied, total_bytes=total)
         else:
             req = urllib.request.Request(
                 download_url,
                 headers=_get_auth_headers(token),
             )
-
+            _set_update_state(phase='downloading', percent=2, message='Connecting to GitHub...', downloaded_bytes=0, total_bytes=0)
             with urllib.request.urlopen(req, timeout=120) as resp, open(zip_dest, "wb") as f_out:
-                shutil.copyfileobj(resp, f_out)
+                total = int(resp.headers.get('Content-Length') or 0)
+                downloaded = 0
+                started = time.time()
+                last_emit = 0.0
+                _set_update_state(phase='downloading', percent=2, message='Downloading update...', downloaded_bytes=0, total_bytes=total)
+                while True:
+                    chunk = resp.read(1024 * 256)
+                    if not chunk:
+                        break
+                    f_out.write(chunk)
+                    downloaded += len(chunk)
+                    now = time.time()
+                    if now - last_emit >= 0.2 or (total and downloaded >= total):
+                        pct = int((downloaded / total) * 70) if total else min(65, 5 + downloaded // (1024 * 1024))
+                        speed = downloaded / max(now - started, 0.001)
+                        if total:
+                            msg = f'Downloading update... {downloaded / (1024*1024):.1f}/{total / (1024*1024):.1f} MB ({speed / (1024*1024):.1f} MB/s)'
+                        else:
+                            msg = f'Downloading update... {downloaded / (1024*1024):.1f} MB ({speed / (1024*1024):.1f} MB/s)'
+                        _set_update_state(phase='downloading', percent=max(2, min(70, pct)), message=msg, downloaded_bytes=downloaded, total_bytes=total)
+                        last_emit = now
 
+        _set_update_state(phase='extracting', percent=75, message='Download complete. Extracting update archive...', downloaded_bytes=get_update_status().get('downloaded_bytes', 0), total_bytes=get_update_status().get('total_bytes', 0))
         _log("Download complete. Extracting update archive safely...")
         with zipfile.ZipFile(zip_dest, "r") as zf:
             target_base = os.path.abspath(extracted_dir)
@@ -179,6 +235,7 @@ def download_and_apply_update(
         # is dangerous/unexpected. Extract only, so the ZIP can be tested safely.
         if not is_frozen:
             _log("Source/dev mode detected: extracted update for inspection (no files replaced, no relaunch).")
+            _set_update_state(active=False, phase='extracted', percent=100, message='Update package extracted (source/dev mode). No files were replaced.', success=True, error='')
             return {
                 "success": True,
                 "mode": "source",
@@ -187,6 +244,7 @@ def download_and_apply_update(
                 "target_dir": target_app_dir,
             }
 
+        _set_update_state(phase='applying', percent=90, message='Applying update and preparing restart...')
         # Create a detached Windows self-update script.  PowerShell is used
         # instead of a .bat because cmd's timeout/pipe behaviour is unreliable
         # in a detached process with no console.
@@ -249,10 +307,12 @@ Write-UpdateLog "Update applied successfully."
 
         threading.Thread(target=_delayed_exit, daemon=True).start()
 
+        _set_update_state(active=True, phase='restarting', percent=100, message='Update applied. Restarting application...', success=True, error='')
         return {"success": True, "message": "Update downloaded. Restarting application..."}
 
     except Exception as e:
         _log(f"In-place update failed: {e}")
+        _set_update_state(active=False, phase='error', percent=100, message='Update failed.', error=str(e), success=False)
         return {"success": False, "error": str(e)}
 
 

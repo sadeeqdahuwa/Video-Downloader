@@ -1275,6 +1275,13 @@ HTML_TEMPLATE = """
         const box = document.getElementById('update-status-box');
         box.innerHTML = 'Checking GitHub releases for updates...';
         try {
+            // If an update is already running, show live progress instead of overwriting it.
+            try {
+                const sresp = await fetch('/api/update_status');
+                const st = await sresp.json();
+                if (st && st.active) { startUpdatePolling(); return; }
+            } catch (e) { /* ignore */ }
+
             const resp = await fetch('/api/check_update');
             const data = await resp.json();
             const latest = escapeHtml(data.latest_version || 'unknown');
@@ -1303,7 +1310,7 @@ HTML_TEMPLATE = """
                     ${notesLink}
                 </div>
                 <p style="color: #64748b; font-size: 11px; margin-top: 8px;">
-                    Downloads the newest release from GitHub and updates this app in place — no manual reinstall needed.
+                    Downloads the newest release from GitHub and updates this app in place - no manual reinstall needed.
                 </p>
                 ${errorText}
             `;
@@ -1312,21 +1319,74 @@ HTML_TEMPLATE = """
         }
     }
 
+    let updatePollTimer = null;
+
+    function renderUpdateProgress(status) {
+        const box = document.getElementById('update-status-box');
+        const pct = Math.max(0, Math.min(100, Number(status.percent || 0)));
+        const phase = escapeHtml(status.phase || 'working');
+        const msg = escapeHtml(status.message || 'Working...');
+        const err = status.error ? `<div style="color:#dc2626; margin-top:8px;">${escapeHtml(status.error)}</div>` : '';
+        const bytes = (status.total_bytes > 0)
+            ? `<div style="color:#64748b; font-size:11px; margin-top:4px;">${(Number(status.downloaded_bytes||0)/(1024*1024)).toFixed(1)} / ${(Number(status.total_bytes||0)/(1024*1024)).toFixed(1)} MB</div>`
+            : (status.downloaded_bytes > 0 ? `<div style="color:#64748b; font-size:11px; margin-top:4px;">${(Number(status.downloaded_bytes||0)/(1024*1024)).toFixed(1)} MB</div>` : '');
+        box.innerHTML = `
+            <div style="display:flex; justify-content:space-between; gap:10px; align-items:center;">
+                <strong style="color:#0f172a;">${msg}</strong>
+                <span style="font-size:11px; color:#475569;">${pct}%</span>
+            </div>
+            <div style="margin-top:8px; height:10px; background:#e2e8f0; border-radius:999px; overflow:hidden; border:1px solid #cbd5e1;">
+                <div style="height:100%; width:${pct}%; background:linear-gradient(90deg,#0f766e,#22c55e); transition:width .25s ease;"></div>
+            </div>
+            <div style="margin-top:6px; font-size:11px; color:#64748b; text-transform:capitalize;">Stage: ${phase}</div>
+            ${bytes}
+            ${err}
+        `;
+    }
+
+    async function pollUpdateStatus() {
+        try {
+            const resp = await fetch('/api/update_status');
+            const status = await resp.json();
+            renderUpdateProgress(status);
+            if (status.active) {
+                updatePollTimer = setTimeout(pollUpdateStatus, 700);
+                return;
+            }
+            if (status.success === true && status.phase === 'restarting') {
+                // app is exiting; keep final message visible
+                return;
+            }
+            if (status.success === true && status.phase === 'extracted') {
+                return;
+            }
+            if (status.success === false) {
+                return;
+            }
+            // idle/no active update; don't keep polling
+        } catch (e) {
+            const box = document.getElementById('update-status-box');
+            box.innerHTML = '<span style="color:#dc2626;">Could not read update progress: ' + escapeHtml(e.message || e) + '</span>';
+        }
+    }
+
+    function startUpdatePolling() {
+        if (updatePollTimer) { clearTimeout(updatePollTimer); updatePollTimer = null; }
+        pollUpdateStatus();
+    }
+
     async function applyLatestUpdate() {
         if (!confirm('Download the latest upload and apply it now? The app will close, update, and relaunch automatically.')) return;
         const box = document.getElementById('update-status-box');
-        box.innerHTML = 'Downloading the latest upload from GitHub... please wait.';
+        box.innerHTML = 'Starting update...';
         try {
             const resp = await fetch('/api/apply_latest', { method: 'POST' });
             const data = await resp.json();
             if (!resp.ok || data.success === false) {
                 throw new Error(data.error || ('HTTP ' + resp.status));
             }
-            box.innerHTML = `
-                <strong style="color: #16a34a;">Update started successfully.</strong><br>
-                <span style="color: #64748b;">Version v${escapeHtml(data.latest_version || '')} is being applied. The app will restart in a moment.</span>
-            `;
-            alert('Update started in background. The app will relaunch shortly.');
+            renderUpdateProgress({ phase: 'starting', percent: 1, message: `Downloading v${data.latest_version || ''} update...` });
+            startUpdatePolling();
         } catch (e) {
             box.innerHTML = 'Update failed: ' + escapeHtml(e.message || e);
             alert('Could not start the update: ' + (e.message || e));
@@ -1335,8 +1395,18 @@ HTML_TEMPLATE = """
 
     async function applyUpdate(url) {
         if (!confirm('Download and apply update now? The app will close, update, and relaunch.')) return;
-        await fetch('/api/apply_update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ download_url: url }) });
-        alert('Update started in background. The app will relaunch in a moment.');
+        const box = document.getElementById('update-status-box');
+        box.innerHTML = 'Starting update...';
+        try {
+            const resp = await fetch('/api/apply_update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ download_url: url }) });
+            const data = await resp.json();
+            if (!resp.ok || data.success === false) throw new Error(data.error || ('HTTP ' + resp.status));
+            renderUpdateProgress({ phase: 'starting', percent: 1, message: 'Starting update download...' });
+            startUpdatePolling();
+        } catch (e) {
+            box.innerHTML = '<span style="color:#dc2626;">Update failed: ' + escapeHtml(e.message || e) + '</span>';
+            alert('Could not start the update: ' + (e.message || e));
+        }
     }
 
     async function pickLocalUpdateZip() {
@@ -1356,7 +1426,7 @@ HTML_TEMPLATE = """
         if (!zipPath) { alert('Select a local StreamVaultPro.zip first.'); return; }
         if (!confirm('Apply this local update ZIP now? If this is the installed app, it will close, update, and relaunch automatically.')) return;
         const box = document.getElementById('update-status-box');
-        box.innerHTML = 'Applying local update ZIP... please wait.';
+        box.innerHTML = 'Starting local ZIP update...';
         try {
             const resp = await fetch('/api/apply_update', {
                 method: 'POST',
@@ -1365,12 +1435,8 @@ HTML_TEMPLATE = """
             });
             const data = await resp.json();
             if (!resp.ok || data.success === false) throw new Error(data.error || ('HTTP ' + resp.status));
-            if (data.mode === 'source') {
-                box.innerHTML = `<strong style="color:#0f766e;">Local ZIP extracted (source/dev mode).</strong><br><span style="color:#64748b;">No files were replaced. Extracted to: ${escapeHtml(data.extracted_to || '')}</span>`;
-                return;
-            }
-            box.innerHTML = `<strong style="color:#16a34a;">Local update started successfully.</strong><br><span style="color:#64748b;">The app will restart in a moment.</span>`;
-            alert('Local update started. The app will relaunch shortly.');
+            renderUpdateProgress({ phase: 'starting', percent: 1, message: 'Applying local update ZIP...' });
+            startUpdatePolling();
         } catch (e) {
             box.innerHTML = '<span style="color:#dc2626;">Local update failed: ' + escapeHtml(e.message || e) + '</span>';
         }
@@ -1897,6 +1963,12 @@ def check_update_endpoint():
     return jsonify(res)
 
 
+@app.route("/api/update_status")
+def update_status_endpoint():
+    from core.updater import get_update_status
+    return jsonify(get_update_status())
+
+
 @app.route("/api/pick_update_zip", methods=["POST"])
 def pick_update_zip_endpoint():
     """Open a native file picker for a local update ZIP (dev/testing convenience)."""
@@ -1932,15 +2004,23 @@ def apply_update_endpoint():
     download_url = (data.get("download_url") or data.get("local_path") or "").strip()
     if not download_url:
         return jsonify({"success": False, "error": "No update package selected."}), 400
-    from core.updater import download_and_apply_update
-    res = download_and_apply_update(download_url, log_callback=downloader.log)
-    return jsonify(res)
+    from core.updater import download_and_apply_update, get_update_status
+    status = get_update_status()
+    if status.get("active"):
+        return jsonify({"success": False, "error": "An update is already in progress.", "status": status}), 409
+    t = threading.Thread(target=download_and_apply_update, kwargs={"download_url": download_url, "log_callback": downloader.log}, daemon=True)
+    t.start()
+    return jsonify({"success": True, "started": True, "message": "Update started."})
 
 
 @app.route("/api/apply_latest", methods=["POST"])
 def apply_latest_endpoint():
     """One-click: find the newest GitHub release, download it, and apply in place."""
-    from core.updater import check_for_app_updates, download_and_apply_update
+    from core.updater import check_for_app_updates, download_and_apply_update, get_update_status
+
+    status = get_update_status()
+    if status.get("active"):
+        return jsonify({"success": False, "error": "An update is already in progress.", "status": status}), 409
 
     info = check_for_app_updates()
     download_url = str(info.get("download_url") or "")
@@ -1950,9 +2030,9 @@ def apply_latest_endpoint():
             "error": info.get("error") or "No downloadable release asset was found.",
         }), 502
 
-    res = download_and_apply_update(download_url, log_callback=downloader.log)
-    res["latest_version"] = info.get("latest_version", "")
-    return jsonify(res)
+    t = threading.Thread(target=download_and_apply_update, kwargs={"download_url": download_url, "log_callback": downloader.log}, daemon=True)
+    t.start()
+    return jsonify({"success": True, "started": True, "latest_version": info.get("latest_version", ""), "message": "Update started."})
 
 
 @app.route("/api/update_engine", methods=["POST"])
