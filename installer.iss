@@ -1,8 +1,8 @@
-; StreamVault Pro Inno Setup Configuration
+﻿; StreamVault Pro Inno Setup Configuration
 ; Production Windows Installer
 
 #define MyAppName "StreamVault Pro"
-#define MyAppVersion "1.0.11"
+#define MyAppVersion "1.0.12"
 #define MyAppPublisher "StreamVault Team"
 #define MyAppURL "https://github.com/sadeeqdahuwa/Video-Downloader"
 #define MyAppExeName "StreamVaultPro.exe"
@@ -33,11 +33,11 @@ DisableProgramGroupPage=yes
 CloseApplications=yes
 RestartApplications=no
 AppMutex=StreamVaultProAppMutex
-VersionInfoVersion=1.0.11.0
+VersionInfoVersion=1.0.12.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Setup
 VersionInfoProductName={#MyAppName}
-VersionInfoProductVersion=1.0.11.0
+VersionInfoProductVersion=1.0.12.0
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -54,3 +54,4 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+

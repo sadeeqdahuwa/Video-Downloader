@@ -254,6 +254,7 @@ class Downloader:
         self._log_lock = threading.RLock()
         self._cancel_event = threading.Event()
         self._paused_task_ids: set[int] = set()
+        self._active_task_ids: set[int] = set()
         self._manager_thread: threading.Thread | None = None
         self._is_running = False
         self._next_id = 1
@@ -607,17 +608,39 @@ class Downloader:
             }
 
     def _start_pool_on_tasks(self, tasks_to_run: list[TaskProgress], max_parallel: int) -> None:
-        self._cancel_event.clear()
-        _set_sleep_prevention(True)
-        self.log("[POWER] Active download started. Laptop sleep prevention enabled.")
+        # Claim tasks atomically so a second Start/Resume click can't launch
+        # duplicate workers for the same task (which causes .part file conflicts).
+        claimed: list[TaskProgress] = []
         with self._lock:
+            active_statuses = {"CONNECTING", "DOWNLOADING", "POST_PROCESSING"}
+            active_ids = {t.id for t in self.tasks if t.status in active_statuses}
+            active_ids |= getattr(self, "_active_task_ids", set())
             for t in tasks_to_run:
+                if t.id in active_ids:
+                    continue
+                claimed.append(t)
+                active_ids.add(t.id)
+            if not claimed:
+                self.log("All selected downloads are already running.")
+                return
+            if not hasattr(self, "_active_task_ids"):
+                self._active_task_ids = set()
+            self._active_task_ids.update(t.id for t in claimed)
+            for t in claimed:
                 self._paused_task_ids.discard(t.id)
-        self._is_running = True
+                # Mark as queued/running early so the UI and other callers see it.
+                if t.status in ("QUEUED", "PAUSED", "ERROR", "CANCELLED"):
+                    t.status = "QUEUED"
+            self._cancel_event.clear()
+            self._is_running = True
+
+        _set_sleep_prevention(True)
+        self.log(f"[POWER] Active download started ({len(claimed)} task(s), {max(1, min(max_parallel, len(claimed)))} worker(s)). Laptop sleep prevention enabled.")
+
         self._manager_thread = threading.Thread(
             target=self._run_parallel_pool,
-            args=(tasks_to_run, max_parallel),
-            daemon=True
+            args=(claimed, max_parallel),
+            daemon=True,
         )
         self._manager_thread.start()
 
@@ -630,239 +653,244 @@ class Downloader:
         ffmpeg_path = find_ffmpeg()
 
         def download_single(task: TaskProgress) -> None:
-            if self._cancel_event.is_set() or task.id in self._paused_task_ids:
-                with self._lock:
-                    task.status = "PAUSED"
-                return
-
-            with self._lock:
-                task.status = "CONNECTING"
-
-            def progress_hook(d: dict[str, Any]) -> None:
+            try:
                 if self._cancel_event.is_set() or task.id in self._paused_task_ids:
-                    raise yt_dlp.utils.DownloadCancelled("User paused")
-
-                raw_status = d.get("status", "")
-                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-                downloaded = d.get("downloaded_bytes", 0) or 0
-                pct = (downloaded / total * 100) if total > 0 else 0.0
-
-                info_dict = d.get("info_dict", {})
-                current_title = info_dict.get("title", "") or d.get("filename", "")
-                if current_title:
-                    current_title = sanitize_title(current_title)
+                    with self._lock:
+                        task.status = "PAUSED"
+                    return
 
                 with self._lock:
-                    task.status = "DOWNLOADING" if raw_status == "downloading" else "POST_PROCESSING"
-                    task.percent = min(round(pct, 1), 100.0)
-                    task.speed = _format_speed(d.get("speed"))
-                    task.eta = _format_eta(d.get("eta"))
-                    task.downloaded_bytes = _format_bytes(downloaded)
-                    task.total_bytes = _format_bytes(total)
-                    task.filename = os.path.basename(d.get("filename", ""))
+                    task.status = "CONNECTING"
+
+                def progress_hook(d: dict[str, Any]) -> None:
+                    if self._cancel_event.is_set() or task.id in self._paused_task_ids:
+                        raise yt_dlp.utils.DownloadCancelled("User paused")
+
+                    raw_status = d.get("status", "")
+                    total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                    downloaded = d.get("downloaded_bytes", 0) or 0
+                    pct = (downloaded / total * 100) if total > 0 else 0.0
+
+                    info_dict = d.get("info_dict", {})
+                    current_title = info_dict.get("title", "") or d.get("filename", "")
                     if current_title:
-                        task.title = current_title
+                        current_title = sanitize_title(current_title)
 
-                if self.progress_callback:
-                    try:
-                        self.progress_callback(ProgressInfo(
-                            status=DownloadStatus.DOWNLOADING if raw_status == "downloading" else DownloadStatus.POST_PROCESSING,
-                            percent=task.percent,
-                            speed=task.speed,
-                            eta=task.eta,
-                            total_bytes=task.total_bytes,
-                            downloaded_bytes=task.downloaded_bytes,
-                            title=task.title,
-                        ))
-                    except Exception:
-                        pass
-
-            def postprocessor_hook(d: dict[str, Any]) -> None:
-                if self._cancel_event.is_set() or task.id in self._paused_task_ids:
-                    raise yt_dlp.utils.DownloadCancelled("User paused")
-                status = d.get("status", "")
-                if status == "started":
                     with self._lock:
-                        task.status = "POST_PROCESSING"
-                        task.percent = 100.0
-                elif status == "finished":
-                    info = d.get("info_dict", {})
-                    fn = info.get("_filename") or d.get("filepath")
-                    if fn:
-                        with self._lock:
-                            task.filename = os.path.basename(fn)
+                        task.status = "DOWNLOADING" if raw_status == "downloading" else "POST_PROCESSING"
+                        task.percent = min(round(pct, 1), 100.0)
+                        task.speed = _format_speed(d.get("speed"))
+                        task.eta = _format_eta(d.get("eta"))
+                        task.downloaded_bytes = _format_bytes(downloaded)
+                        task.total_bytes = _format_bytes(total)
+                        task.filename = os.path.basename(d.get("filename", ""))
+                        if current_title:
+                            task.title = current_title
 
-            def metadata_cb(info_dict: dict[str, Any]) -> None:
-                with self._lock:
-                    if not task.raw_title:
-                        task.raw_title = info_dict.get("title", "") or ""
-                    if not task.description:
-                        task.description = info_dict.get("description", "") or ""
-                    dur = info_dict.get("duration") or 0
-                    if dur and task.duration_str == "—":
-                        task.duration_str = _format_eta(dur)
-                    if task.raw_title and (not task.title or task.title.startswith("Video #")):
-                        task.title = sanitize_title(task.raw_title)
-                if task.description:
-                    self.log(f"[Task #{task.id}] Captured video description ({len(task.description)} chars)")
-
-            outtmpl = os.path.join(task.save_dir or get_default_download_dir(), "%(title)s.%(ext)s")
-            ydl_logger = _YDLLogger(log_callback=lambda msg: self.log(f"[Task #{task.id}] {msg}"), task=task)
-
-            ydl_opts: dict[str, Any] = {
-                "format": task.format_str or "bestvideo+bestaudio/best",
-                "outtmpl": outtmpl,
-                "concurrent_fragment_downloads": DEFAULT_CONCURRENT_FRAGMENTS,
-                "continuedl": True,              # Resume from partial .part files
-                "nopart": False,                 # Preserve .part files for resuming
-                "retries": 15,                   # Auto-retry on network drop
-                "fragment_retries": 15,          # Auto-retry broken fragments
-                "file_access_retries": 10,
-                "socket_timeout": 30,
-                "progress_hooks": [progress_hook],
-                "postprocessor_hooks": [postprocessor_hook],
-                "logger": ydl_logger,
-                "ignoreerrors": False,           # Surface real extraction/download errors
-                "noprogress": True,
-                "quiet": True,
-                "no_warnings": False,
-                "windowsfilenames": True,
-            }
-
-            if task.format_str == "bestaudio/best":
-                ydl_opts["postprocessors"] = [{
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "mp3",
-                    "preferredquality": "192",
-                }]
-
-            if ffmpeg_path:
-                ydl_opts["ffmpeg_location"] = os.path.dirname(ffmpeg_path)
-
-            max_auto_retries = 3
-            for attempt in range(1, max_auto_retries + 1):
-                if self._cancel_event.is_set() or task.id in self._paused_task_ids:
-                    with self._lock:
-                        task.status = "PAUSED"
-                    break
-
-                try:
-                    with SanitizedYoutubeDL(ydl_opts, metadata_callback=metadata_cb) as ydl:
-                        self.log(f"[Task #{task.id}] Starting extraction & download for {task.url}")
-                        ret_code = ydl.download([task.url])
-                        if ret_code != 0:
-                            raise yt_dlp.utils.DownloadError(ydl_logger.last_error or f"Download failed (code {ret_code})")
-
-                    target_dir = task.save_dir or get_default_download_dir()
-                    target_file = ""
-                    if task.filename and os.path.exists(os.path.join(target_dir, task.filename)):
-                        target_file = os.path.join(target_dir, task.filename)
-                    else:
-                        clean_stem = task.title[:45].strip() if task.title else ""
-                        if clean_stem and os.path.exists(target_dir):
-                            for f in os.listdir(target_dir):
-                                if f.endswith((".mp4", ".mkv", ".mp3", ".m4a", ".webm")) and not f.endswith(".part"):
-                                    if clean_stem.lower() in f.lower():
-                                        target_file = os.path.join(target_dir, f)
-                                        task.filename = f
-                                        break
-
-                    is_completed = False
-                    with self._lock:
-                        if not self._cancel_event.is_set() and task.id not in self._paused_task_ids:
-                            task.status = "COMPLETED"
-                            task.percent = 100.0
-                            is_completed = True
-                        else:
-                            task.status = "PAUSED"
-
-                    if is_completed:
-                        self.log(f"[Task #{task.id}] [SUCCESS] Download finished: {task.title}")
-                        try:
-                            tracker_file = record_download_history(
-                                {
-                                    "status": "COMPLETED",
-                                    "clean_title": task.title,
-                                    "filename": task.filename,
-                                    "raw_title": task.raw_title or task.title,
-                                    "description": task.description,
-                                    "url": task.url,
-                                    "page_name": task.page_name,
-                                    "size": task.total_bytes,
-                                    "duration": task.duration_str,
-                                    "format": task.format_str,
-                                    "file_path": target_file or (os.path.join(target_dir, task.filename) if task.filename else ""),
-                                },
-                                save_dir=target_dir,
-                                sync_cloud=False,
-                                log_callback=self.log,
-                            )
-                            self.log(f"[Task #{task.id}] [TRACKER] Logged metadata to Excel tracker: {tracker_file}")
-                        except Exception as te:
-                            self.log(f"[Task #{task.id}] [TRACKER ERROR] Failed to write Excel tracker: {te}")
-
-                        if self.progress_callback:
-                            try:
-                                self.progress_callback(ProgressInfo(
-                                    status=DownloadStatus.COMPLETED,
-                                    title=task.title,
-                                    percent=100.0,
-                                ))
-                            except Exception:
-                                pass
-                        self.save_tasks_to_disk()
-                    break
-
-                except yt_dlp.utils.DownloadCancelled:
-                    with self._lock:
-                        task.status = "PAUSED"
-                    self.save_tasks_to_disk()
-                    self.log(f"[Task #{task.id}] Download paused.")
                     if self.progress_callback:
                         try:
                             self.progress_callback(ProgressInfo(
-                                status=DownloadStatus.CANCELLED,
+                                status=DownloadStatus.DOWNLOADING if raw_status == "downloading" else DownloadStatus.POST_PROCESSING,
+                                percent=task.percent,
+                                speed=task.speed,
+                                eta=task.eta,
+                                total_bytes=task.total_bytes,
+                                downloaded_bytes=task.downloaded_bytes,
                                 title=task.title,
                             ))
                         except Exception:
                             pass
-                    break
-                except Exception as e:
-                    err_str = str(e)
-                    is_fatal = any(term in err_str.lower() for term in ("unsupported url", "private video", "cannot parse data", "login", "requires authentication"))
-                    if attempt < max_auto_retries and not is_fatal and not self._cancel_event.is_set() and task.id not in self._paused_task_ids:
+
+                def postprocessor_hook(d: dict[str, Any]) -> None:
+                    if self._cancel_event.is_set() or task.id in self._paused_task_ids:
+                        raise yt_dlp.utils.DownloadCancelled("User paused")
+                    status = d.get("status", "")
+                    if status == "started":
                         with self._lock:
-                            task.status = f"AUTO-RESUMING ({attempt}/{max_auto_retries})..."
-                        self.log(f"[Task #{task.id}] Connection interrupted ({err_str}). Auto-resuming ({attempt}/{max_auto_retries})...")
-                        time.sleep(2)
-                        continue
-                    else:
+                            task.status = "POST_PROCESSING"
+                            task.percent = 100.0
+                    elif status == "finished":
+                        info = d.get("info_dict", {})
+                        fn = info.get("_filename") or d.get("filepath")
+                        if fn:
+                            with self._lock:
+                                task.filename = os.path.basename(fn)
+
+                def metadata_cb(info_dict: dict[str, Any]) -> None:
+                    with self._lock:
+                        if not task.raw_title:
+                            task.raw_title = info_dict.get("title", "") or ""
+                        if not task.description:
+                            task.description = info_dict.get("description", "") or ""
+                        dur = info_dict.get("duration") or 0
+                        if dur and task.duration_str == "?":
+                            task.duration_str = _format_eta(dur)
+                        if task.raw_title and (not task.title or task.title.startswith("Video #")):
+                            task.title = sanitize_title(task.raw_title)
+                    if task.description:
+                        self.log(f"[Task #{task.id}] Captured video description ({len(task.description)} chars)")
+
+                outtmpl = os.path.join(task.save_dir or get_default_download_dir(), "%(title)s.%(ext)s")
+                ydl_logger = _YDLLogger(log_callback=lambda msg: self.log(f"[Task #{task.id}] {msg}"), task=task)
+
+                ydl_opts: dict[str, Any] = {
+                    "format": task.format_str or "bestvideo+bestaudio/best",
+                    "outtmpl": outtmpl,
+                    "concurrent_fragment_downloads": DEFAULT_CONCURRENT_FRAGMENTS,
+                    "continuedl": True,              # Resume from partial .part files
+                    "nopart": False,                 # Preserve .part files for resuming
+                    "retries": 15,                   # Auto-retry on network drop
+                    "fragment_retries": 15,          # Auto-retry broken fragments
+                    "file_access_retries": 10,
+                    "socket_timeout": 30,
+                    "progress_hooks": [progress_hook],
+                    "postprocessor_hooks": [postprocessor_hook],
+                    "logger": ydl_logger,
+                    "ignoreerrors": False,           # Surface real extraction/download errors
+                    "noprogress": True,
+                    "quiet": True,
+                    "no_warnings": False,
+                    "windowsfilenames": True,
+                }
+
+                if task.format_str == "bestaudio/best":
+                    ydl_opts["postprocessors"] = [{
+                        "key": "FFmpegExtractAudio",
+                        "preferredcodec": "mp3",
+                        "preferredquality": "192",
+                    }]
+
+                if ffmpeg_path:
+                    ydl_opts["ffmpeg_location"] = os.path.dirname(ffmpeg_path)
+
+                # yt-dlp changed the runtime option name; set whichever is accepted.
+                ydl_opt_names = set(getattr(yt_dlp.parse_options([])[1], "__dict__", {}).keys())
+                if "remote_components" in ydl_opt_names:
+                    ydl_opts["remote_components"] = ["ejs:github"]
+                elif "remote_components_ejs" in ydl_opt_names:
+                    ydl_opts["remote_components_ejs"] = "github"
+
+                max_auto_retries = 3
+                for attempt in range(1, max_auto_retries + 1):
+                    if self._cancel_event.is_set() or task.id in self._paused_task_ids:
                         with self._lock:
-                            task.status = "ERROR"
-                            task.error_message = err_str.replace("ERROR: ", "").strip()
-                        self.save_tasks_to_disk()
-                        self.log(f"[Task #{task.id}] [ERROR] {task.error_message}")
-                        if self.progress_callback:
+                            task.status = "PAUSED"
+                        return
+                    try:
+                        self.log(f"[Task #{task.id}] Starting extraction & download for {task.url}")
+                        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                            info = ydl.extract_info(task.url, download=True)
+                            if info and "entries" in info:
+                                info = next((e for e in info["entries"] if e), info)
+
+                            metadata_cb(info or {})
+
+                            final_filepath = ""
+                            if info:
+                                if "requested_downloads" in info and info["requested_downloads"]:
+                                    final_filepath = info["requested_downloads"][0].get("filepath", "")
+                                if not final_filepath:
+                                    final_filepath = info.get("_filename", "")
+
+                        if not self._cancel_event.is_set() and task.id not in self._paused_task_ids:
+                            actual_path = final_filepath
+                            if not actual_path or not os.path.exists(actual_path):
+                                try:
+                                    actual_path = yt_dlp.YoutubeDL(ydl_opts).prepare_filename(info) if info else ""
+                                except Exception:
+                                    actual_path = final_filepath
+                            if actual_path and not os.path.exists(actual_path):
+                                base, _ = os.path.splitext(actual_path)
+                                for ext in (".mp4", ".mkv", ".webm", ".mp3", ".m4a"):
+                                    if os.path.exists(base + ext):
+                                        actual_path = base + ext
+                                        break
+                            file_size_str = "?"
+                            if actual_path and os.path.exists(actual_path):
+                                file_size_str = _format_bytes(os.path.getsize(actual_path))
                             try:
-                                self.progress_callback(ProgressInfo(
-                                    status=DownloadStatus.ERROR,
-                                    error_message=task.error_message,
-                                    title=task.title,
-                                ))
+                                from core.history_tracker import append_download_record
+                                append_download_record({
+                                    "title": task.title,
+                                    "raw_title": task.raw_title or task.title,
+                                    "url": task.url,
+                                    "filepath": actual_path,
+                                    "file_size": file_size_str,
+                                    "duration": task.duration_str,
+                                    "quality": task.format_str,
+                                    "page_name": getattr(task, "page_name", ""),
+                                    "description": task.description,
+                                }, log_callback=self.log)
+                            except Exception as te:
+                                self.log(f"[Task #{task.id}] [TRACKER] Warning: {te}")
+                            with self._lock:
+                                task.status = "COMPLETED"
+                                task.percent = 100.0
+                                task.speed = "?"
+                                task.eta = "Done"
+                                task.file_size = file_size_str
+                                if actual_path:
+                                    task.filename = os.path.basename(actual_path)
+                            self.save_tasks_to_disk()
+                            self.log(f"[Task #{task.id}] [SUCCESS] Download finished: {task.title}")
+                        else:
+                            with self._lock:
+                                task.status = "PAUSED"
+                        break
+
+                    except yt_dlp.utils.DownloadCancelled:
+                        with self._lock:
+                            task.status = "PAUSED"
+                        self.log(f"[Task #{task.id}] Download paused.")
+                        break
+                    except Exception as e:
+                        err_str = str(e)
+                        is_fatal = any(term in err_str.lower() for term in ("unsupported url", "private video", "cannot parse data", "login", "requires authentication"))
+                        # 416 / stuck .part after rename conflicts: clear partial and retry once
+                        is_range_conflict = "416" in err_str or "requested range not satisfiable" in err_str.lower()
+                        if is_range_conflict:
+                            try:
+                                # best-effort cleanup of stale .part for this output
+                                for fn in os.listdir(task.save_dir or get_default_download_dir()):
+                                    if task.filename and fn.startswith(os.path.splitext(task.filename)[0]) and fn.endswith(".part"):
+                                        os.remove(os.path.join(task.save_dir or get_default_download_dir(), fn))
                             except Exception:
                                 pass
-                        break
+                        if attempt < max_auto_retries and not is_fatal and not self._cancel_event.is_set() and task.id not in self._paused_task_ids:
+                            with self._lock:
+                                task.status = f"AUTO-RESUMING ({attempt}/{max_auto_retries})..."
+                            self.log(f"[Task #{task.id}] Connection interrupted ({err_str}). Auto-resuming ({attempt}/{max_auto_retries})...")
+                            time.sleep(2)
+                            continue
+                        else:
+                            with self._lock:
+                                task.status = "ERROR"
+                                task.error_message = err_str.replace("ERROR: ", "").strip()
+                            self.save_tasks_to_disk()
+                            self.log(f"[Task #{task.id}] [ERROR] {task.error_message}")
+                            break
+            finally:
+                with self._lock:
+                    active_ids = getattr(self, "_active_task_ids", set())
+                    active_ids.discard(task.id)
+                    self._active_task_ids = active_ids
 
         workers_count = max(1, min(max_parallel, len(tasks_to_run)))
         with ThreadPoolExecutor(max_workers=workers_count) as executor:
             futures = [executor.submit(download_single, t) for t in tasks_to_run]
             for f in as_completed(futures):
-                pass
+                try:
+                    f.result()
+                except Exception:
+                    pass
 
         with self._lock:
-            # Check if any tasks are still running
+            active_ids = getattr(self, "_active_task_ids", set())
+            for t in tasks_to_run:
+                active_ids.discard(t.id)
+            self._active_task_ids = active_ids
             any_active = any(t.status in ("CONNECTING", "DOWNLOADING", "POST_PROCESSING") for t in self.tasks)
-            self._is_running = any_active
-            if not any_active:
+            self._is_running = any_active or bool(active_ids)
+            if not self._is_running:
                 _set_sleep_prevention(False)
                 self.log("[POWER] All downloads completed. Normal laptop sleep mode restored.")

@@ -681,6 +681,20 @@ HTML_TEMPLATE = """
                 Checking for updates...
             </div>
             <div style="border-top: 1px solid var(--win-border); padding-top: 10px; margin-top: 6px;">
+                <strong>Apply Local Update ZIP (no GitHub release needed):</strong>
+                <p style="color: #64748b; font-size: 11px; margin-top: 4px;">
+                    For testing/bundled fixes: build or receive a <code>StreamVaultPro.zip</code>, then apply it here. This updates the installed app in place without publishing to GitHub.
+                </p>
+                <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; align-items:center;">
+                    <input type="text" id="local-update-zip" class="setting-input" placeholder="Path to StreamVaultPro.zip (optional - you can browse)" style="flex:1; min-width:240px;">
+                    <button class="composer-btn" onclick="pickLocalUpdateZip()">Browse ZIP...</button>
+                    <button class="composer-btn" style="background:#0f766e; color:white;" onclick="applyLocalUpdateZip()">Apply Local ZIP</button>
+                </div>
+                <p style="color: #94a3b8; font-size: 10px; margin-top: 6px;">
+                    Tip: for small code fixes, run from source (<code>.venv&#92;Scripts&#92;python.exe web_app.py</code>) so changes apply immediately with no build. Bundle fixes and publish one GitHub release when ready.
+                </p>
+            </div>
+            <div style="border-top: 1px solid var(--win-border); padding-top: 10px; margin-top: 6px;">
                 <strong>Dynamic Extractor Engine:</strong>
                 <p style="color: #64748b; font-size: 11px; margin-top: 4px;">
                     When video platforms update their video player algorithms, you can update extraction algorithms on-the-fly without reinstalling.
@@ -1325,6 +1339,43 @@ HTML_TEMPLATE = """
         alert('Update started in background. The app will relaunch in a moment.');
     }
 
+    async function pickLocalUpdateZip() {
+        try {
+            const resp = await fetch('/api/pick_update_zip', { method: 'POST' });
+            const data = await resp.json();
+            if (data.cancelled) return;
+            if (!resp.ok || data.success === false) throw new Error(data.error || ('HTTP ' + resp.status));
+            document.getElementById('local-update-zip').value = data.path || '';
+        } catch (e) {
+            alert('Could not open file picker: ' + (e.message || e));
+        }
+    }
+
+    async function applyLocalUpdateZip() {
+        const zipPath = (document.getElementById('local-update-zip').value || '').trim();
+        if (!zipPath) { alert('Select a local StreamVaultPro.zip first.'); return; }
+        if (!confirm('Apply this local update ZIP now? If this is the installed app, it will close, update, and relaunch automatically.')) return;
+        const box = document.getElementById('update-status-box');
+        box.innerHTML = 'Applying local update ZIP... please wait.';
+        try {
+            const resp = await fetch('/api/apply_update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ local_path: zipPath })
+            });
+            const data = await resp.json();
+            if (!resp.ok || data.success === false) throw new Error(data.error || ('HTTP ' + resp.status));
+            if (data.mode === 'source') {
+                box.innerHTML = `<strong style="color:#0f766e;">Local ZIP extracted (source/dev mode).</strong><br><span style="color:#64748b;">No files were replaced. Extracted to: ${escapeHtml(data.extracted_to || '')}</span>`;
+                return;
+            }
+            box.innerHTML = `<strong style="color:#16a34a;">Local update started successfully.</strong><br><span style="color:#64748b;">The app will restart in a moment.</span>`;
+            alert('Local update started. The app will relaunch shortly.');
+        } catch (e) {
+            box.innerHTML = '<span style="color:#dc2626;">Local update failed: ' + escapeHtml(e.message || e) + '</span>';
+        }
+    }
+
     async function updateEngine() {
         const box = document.getElementById('update-status-box');
         box.innerHTML = 'Updating extraction algorithms from PyPI in background...';
@@ -1846,10 +1897,41 @@ def check_update_endpoint():
     return jsonify(res)
 
 
+@app.route("/api/pick_update_zip", methods=["POST"])
+def pick_update_zip_endpoint():
+    """Open a native file picker for a local update ZIP (dev/testing convenience)."""
+    if sys.platform != "win32":
+        return jsonify({"success": False, "error": "Local ZIP picker is currently supported on Windows only."}), 400
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            root.attributes("-topmost", True)
+        except Exception:
+            pass
+        path = filedialog.askopenfilename(
+            title="Select StreamVault Pro update ZIP",
+            filetypes=[("ZIP files", "*.zip"), ("All files", "*.*")],
+        )
+        try:
+            root.destroy()
+        except Exception:
+            pass
+        if not path:
+            return jsonify({"success": False, "cancelled": True})
+        return jsonify({"success": True, "path": path})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @app.route("/api/apply_update", methods=["POST"])
 def apply_update_endpoint():
     data = request.get_json() or {}
-    download_url = data.get("download_url", "")
+    download_url = (data.get("download_url") or data.get("local_path") or "").strip()
+    if not download_url:
+        return jsonify({"success": False, "error": "No update package selected."}), 400
     from core.updater import download_and_apply_update
     res = download_and_apply_update(download_url, log_callback=downloader.log)
     return jsonify(res)

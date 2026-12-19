@@ -126,13 +126,21 @@ def download_and_apply_update(
         zip_dest = os.path.join(temp_dir, "update.zip")
         extracted_dir = os.path.join(temp_dir, "extracted")
 
-        req = urllib.request.Request(
-            download_url,
-            headers=_get_auth_headers(token),
-        )
+        local_source = (download_url or "").strip()
+        # Support local ZIP path (for dev/testing without publishing a GitHub release).
+        if local_source.lower().startswith("file://"):
+            local_source = urllib.request.url2pathname(urllib.parse.urlparse(local_source).path)
+        if local_source and os.path.isfile(local_source):
+            _log(f"Using local update package: {local_source}")
+            shutil.copy2(local_source, zip_dest)
+        else:
+            req = urllib.request.Request(
+                download_url,
+                headers=_get_auth_headers(token),
+            )
 
-        with urllib.request.urlopen(req, timeout=120) as resp, open(zip_dest, "wb") as f_out:
-            shutil.copyfileobj(resp, f_out)
+            with urllib.request.urlopen(req, timeout=120) as resp, open(zip_dest, "wb") as f_out:
+                shutil.copyfileobj(resp, f_out)
 
         _log("Download complete. Extracting update archive safely...")
         with zipfile.ZipFile(zip_dest, "r") as zf:
@@ -166,6 +174,18 @@ def download_and_apply_update(
 
         _log(f"Target directory: {target_app_dir}")
         _log(f"Staging directory: {source_dir}")
+
+        # In source/dev mode, replacing the running source tree and relaunching
+        # is dangerous/unexpected. Extract only, so the ZIP can be tested safely.
+        if not is_frozen:
+            _log("Source/dev mode detected: extracted update for inspection (no files replaced, no relaunch).")
+            return {
+                "success": True,
+                "mode": "source",
+                "message": "Update package extracted (source mode). No files were replaced. Run/build from the release when ready.",
+                "extracted_to": source_dir,
+                "target_dir": target_app_dir,
+            }
 
         # Create a detached Windows self-update script.  PowerShell is used
         # instead of a .bat because cmd's timeout/pipe behaviour is unreliable

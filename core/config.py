@@ -1,4 +1,4 @@
-"""
+﻿"""
 Application Configuration
 =========================
 Default paths, preferences, and constants for the Video Downloader app.
@@ -119,4 +119,5 @@ def find_ffmpeg() -> str | None:
 # ---------------------------------------------------------------------------
 APP_NAME = "StreamVault Pro"
 APP_TAGLINE = "High-Performance Multi-Source Video Downloader & Archiver"
-APP_VERSION = "1.0.11"
+APP_VERSION = "1.0.12"
+
