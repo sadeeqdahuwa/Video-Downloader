@@ -730,7 +730,12 @@ class Downloader:
                     if task.description:
                         self.log(f"[Task #{task.id}] Captured video description ({len(task.description)} chars)")
 
-                outtmpl = os.path.join(task.save_dir or get_default_download_dir(), "%(title)s.%(ext)s")
+                save_dir = task.save_dir or get_default_download_dir()
+                os.makedirs(save_dir, exist_ok=True)
+                # Keep full path safely under Windows MAX_PATH (260) even with .part/temp suffixes.
+                # Reserve room for directory + extension/id + ".part" / intermediate files.
+                max_title = max(60, min(180, 240 - len(save_dir)))
+                outtmpl = os.path.join(save_dir, f"%(title).{max_title}s.%(ext)s")
                 ydl_logger = _YDLLogger(log_callback=lambda msg: self.log(f"[Task #{task.id}] {msg}"), task=task)
 
                 ydl_opts: dict[str, Any] = {
@@ -751,6 +756,7 @@ class Downloader:
                     "quiet": True,
                     "no_warnings": False,
                     "windowsfilenames": True,
+                    "trim_file_name": max_title,
                 }
 
                 if task.format_str == "bestaudio/best":
