@@ -289,6 +289,8 @@ class Downloader:
                 if isinstance(data, list):
                     for item in data:
                         t = TaskProgress.from_dict(item)
+                        if t.title and t.title != "Queued..." and not t.title.startswith("Video #"):
+                            t.title = sanitize_title(t.title)
                         if t.status in ("DOWNLOADING", "CONNECTING", "POST_PROCESSING", "QUEUED"):
                             t.status = "PAUSED"
                             t.speed = "—"
@@ -340,7 +342,7 @@ class Downloader:
                 TaskProgress(
                     id=tid,
                     url=u,
-                    title=row.get("Clean Title") or row.get("Raw Title") or f"Video #{tid}",
+                    title=sanitize_title(row.get("Clean Title") or row.get("Raw Title") or "") if (row.get("Clean Title") or row.get("Raw Title")) else f"Video #{tid}",
                     raw_title=row.get("Raw Title") or "",
                     description=row.get("Full Description (Full Post Text)") or "",
                     duration_str=row.get("Duration") or "—",
@@ -725,7 +727,7 @@ class Downloader:
                         dur = info_dict.get("duration") or 0
                         if dur and task.duration_str == "?":
                             task.duration_str = _format_eta(dur)
-                        if task.raw_title and (not task.title or task.title.startswith("Video #")):
+                        if task.raw_title and (not task.title or task.title == "Queued..." or task.title.startswith("Video #")):
                             task.title = sanitize_title(task.raw_title)
                     if task.description:
                         self.log(f"[Task #{task.id}] Captured video description ({len(task.description)} chars)")
@@ -784,12 +786,13 @@ class Downloader:
                         return
                     try:
                         self.log(f"[Task #{task.id}] Starting extraction & download for {task.url}")
-                        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        with SanitizedYoutubeDL(ydl_opts, metadata_callback=metadata_cb) as ydl:
                             info = ydl.extract_info(task.url, download=True)
                             if info and "entries" in info:
                                 info = next((e for e in info["entries"] if e), info)
 
-                            metadata_cb(info or {})
+                            if info:
+                                metadata_cb(info)
 
                             final_filepath = ""
                             if info:
@@ -802,7 +805,7 @@ class Downloader:
                             actual_path = final_filepath
                             if not actual_path or not os.path.exists(actual_path):
                                 try:
-                                    actual_path = yt_dlp.YoutubeDL(ydl_opts).prepare_filename(info) if info else ""
+                                    actual_path = SanitizedYoutubeDL(ydl_opts).prepare_filename(info) if info else ""
                                 except Exception:
                                     actual_path = final_filepath
                             if actual_path and not os.path.exists(actual_path):
