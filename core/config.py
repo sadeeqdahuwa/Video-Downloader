@@ -62,7 +62,7 @@ QUALITY_OPTIONS: dict[str, str] = {
 # ---------------------------------------------------------------------------
 # Concurrency / performance
 # ---------------------------------------------------------------------------
-DEFAULT_CONCURRENT_FRAGMENTS: int = 4
+DEFAULT_CONCURRENT_FRAGMENTS: int = 2
 
 # ---------------------------------------------------------------------------
 # FFmpeg detection
@@ -119,7 +119,7 @@ def find_ffmpeg() -> str | None:
 # ---------------------------------------------------------------------------
 APP_NAME = "StreamVault Pro"
 APP_TAGLINE = "High-Performance Multi-Source Video Downloader & Archiver"
-APP_VERSION = "1.0.17"
+APP_VERSION = "1.0.18"
 
 
 

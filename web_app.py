@@ -505,10 +505,10 @@ HTML_TEMPLATE = """
                         <div class="setting-field">
                             <label class="setting-label">Simultaneous Parallel Downloads</label>
                             <select id="composer-parallel-select" class="setting-select">
-                                <option value="4" selected>4 Simultaneous (Fast & Stable)</option>
-                                <option value="2">2 Simultaneous</option>
+                                <option value="2" selected>2 Simultaneous (Balanced / Recommended)</option>
+                                <option value="1">1 by 1 (Best for Slow Internet)</option>
+                                <option value="4">4 Simultaneous (Fast Internet)</option>
                                 <option value="6">6 Simultaneous</option>
-                                <option value="1">1 by 1</option>
                             </select>
                         </div>
                     </div>
@@ -1168,7 +1168,9 @@ HTML_TEMPLATE = """
                 return;
             }
         }
-        await fetch('/api/start_all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parallel: 4 }) });
+        const parallelEl = document.getElementById('composer-parallel-select');
+        const parallel = (parallelEl && parseInt(parallelEl.value)) || 2;
+        await fetch('/api/start_all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parallel: parallel }) });
         fetchStatus();
     }
 

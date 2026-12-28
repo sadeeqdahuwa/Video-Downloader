@@ -750,7 +750,7 @@ class Downloader:
                     "fragment_retries": 5,           # Auto-retry broken fragments
                     "extractor_retries": 3,
                     "file_access_retries": 5,
-                    "socket_timeout": 15,
+                    "socket_timeout": 30,
                     "progress_hooks": [progress_hook],
                     "postprocessor_hooks": [postprocessor_hook],
                     "logger": ydl_logger,
