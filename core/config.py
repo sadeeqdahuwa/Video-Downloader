@@ -119,7 +119,7 @@ def find_ffmpeg() -> str | None:
 # ---------------------------------------------------------------------------
 APP_NAME = "StreamVault Pro"
 APP_TAGLINE = "High-Performance Multi-Source Video Downloader & Archiver"
-APP_VERSION = "1.0.18"
+APP_VERSION = "1.0.19"
 
 
 

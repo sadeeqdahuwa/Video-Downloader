@@ -736,8 +736,8 @@ class Downloader:
                 os.makedirs(save_dir, exist_ok=True)
                 # Keep full path safely under Windows MAX_PATH (260) even with .part/temp suffixes.
                 # Reserve room for directory + extension/id + ".part" / intermediate files.
-                max_title = max(60, min(180, 240 - len(save_dir)))
-                outtmpl = os.path.join(save_dir, f"%(title).{max_title}s.%(ext)s")
+                max_title = max(50, min(155, 215 - len(save_dir)))
+                outtmpl = os.path.join(save_dir, f"%(title).{max_title}s [%(id)s].%(ext)s")
                 ydl_logger = _YDLLogger(log_callback=lambda msg: self.log(f"[Task #{task.id}] {msg}"), task=task)
 
                 ydl_opts: dict[str, Any] = {
