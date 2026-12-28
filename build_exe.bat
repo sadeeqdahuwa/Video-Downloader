@@ -5,7 +5,7 @@ echo ========================================================
 echo  Building StreamVault Pro Standalone (.exe)
 echo ========================================================
 echo.
-.venv\Scripts\pyinstaller.exe --noconfirm --onedir --windowed --name "StreamVaultPro" --icon "assets\icon.ico" --version-file "version_info.txt" --collect-all yt_dlp --collect-all openpyxl --collect-all et_xmlfile --collect-all pywebview --collect-all clr_loader --collect-all pythonnet --add-data "core;core" --add-data "assets;assets" web_app.py
+.venv\Scripts\pyinstaller.exe --noconfirm --onedir --windowed --name "StreamVaultPro" --icon "assets\icon.ico" --version-file "version_info.txt" --collect-all yt_dlp --collect-all curl_cffi --collect-all openpyxl --collect-all et_xmlfile --collect-all pywebview --collect-all clr_loader --collect-all pythonnet --add-data "core;core" --add-data "assets;assets" web_app.py
 
 if %ERRORLEVEL% NEQ 0 (
     echo.

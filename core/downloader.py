@@ -746,10 +746,11 @@ class Downloader:
                     "concurrent_fragment_downloads": DEFAULT_CONCURRENT_FRAGMENTS,
                     "continuedl": True,              # Resume from partial .part files
                     "nopart": False,                 # Preserve .part files for resuming
-                    "retries": 15,                   # Auto-retry on network drop
-                    "fragment_retries": 15,          # Auto-retry broken fragments
-                    "file_access_retries": 10,
-                    "socket_timeout": 30,
+                    "retries": 5,                    # Auto-retry on network drop (fail fast instead of stalling 15x)
+                    "fragment_retries": 5,           # Auto-retry broken fragments
+                    "extractor_retries": 3,
+                    "file_access_retries": 5,
+                    "socket_timeout": 15,
                     "progress_hooks": [progress_hook],
                     "postprocessor_hooks": [postprocessor_hook],
                     "logger": ydl_logger,
@@ -818,18 +819,19 @@ class Downloader:
                             if actual_path and os.path.exists(actual_path):
                                 file_size_str = _format_bytes(os.path.getsize(actual_path))
                             try:
-                                from core.history_tracker import append_download_record
-                                append_download_record({
-                                    "title": task.title,
+                                record_download_history({
+                                    "status": "COMPLETED",
+                                    "clean_title": task.title,
+                                    "filename": os.path.basename(actual_path) if actual_path else task.filename,
                                     "raw_title": task.raw_title or task.title,
-                                    "url": task.url,
-                                    "filepath": actual_path,
-                                    "file_size": file_size_str,
-                                    "duration": task.duration_str,
-                                    "quality": task.format_str,
-                                    "page_name": getattr(task, "page_name", ""),
                                     "description": task.description,
-                                }, log_callback=self.log)
+                                    "url": task.url,
+                                    "page_name": getattr(task, "page_name", ""),
+                                    "size": file_size_str,
+                                    "duration": task.duration_str,
+                                    "format": task.format_str,
+                                    "file_path": save_dir,
+                                }, save_dir, log_callback=self.log)
                             except Exception as te:
                                 self.log(f"[Task #{task.id}] [TRACKER] Warning: {te}")
                             with self._lock:
