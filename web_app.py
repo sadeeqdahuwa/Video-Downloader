@@ -37,12 +37,13 @@ from flask import Flask, jsonify, render_template_string, request, send_file
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from core.config import APP_NAME, APP_TAGLINE, APP_VERSION, QUALITY_OPTIONS, find_ffmpeg, get_default_download_dir, load_app_settings, save_app_settings
-from core.downloader import Downloader
+from core.config import APP_NAME, APP_TAGLINE, APP_VERSION, QUALITY_OPTIONS, find_ffmpeg, get_app_data_dir, get_default_download_dir, load_app_settings, save_app_settings
+from core.downloader import Downloader, is_cookie_database_error
 from core.title_sanitizer import sanitize_title
 
 app = Flask(__name__)
 downloader = Downloader()
+_webview_window = None  # set in __main__ when running in the native window
 
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -522,7 +523,7 @@ HTML_TEMPLATE = """
                         <label class="setting-label">Save To Folder</label>
                         <div class="folder-row">
                             <input type="text" id="composer-save-dir" class="setting-input" value="{{ default_dir }}">
-                            <button class="composer-btn" onclick="openDownloadFolder()">Browse...</button>
+                            <button class="composer-btn" onclick="pickSaveFolder()">Browse...</button>
                         </div>
                     </div>
 
@@ -540,8 +541,9 @@ HTML_TEMPLATE = """
                             <span id="cookies-status-badge" style="font-size:11px; color:#64748b; white-space:nowrap;"></span>
                         </div>
                         <div id="cookies-file-row" class="folder-row" style="display:none; margin-top:6px;">
-                            <input type="text" id="cookies-file-input" class="setting-input" placeholder="Path to exported cookies.txt">
+                            <input type="text" id="cookies-file-input" class="setting-input" placeholder="Path to exported cookies.txt" onchange="saveCookiesFilePath()">
                             <button class="composer-btn" onclick="pickCookiesFile()">Browse...</button>
+                            <input type="file" id="cookies-file-picker" accept=".txt,text/plain" style="display:none;" onchange="onCookiesFileChosen(this)">
                         </div>
                     </div>
 
@@ -1235,6 +1237,22 @@ HTML_TEMPLATE = """
         await fetch('/api/open_folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder: folder }) });
     }
 
+    async function pickSaveFolder() {
+        try {
+            const resp = await fetch('/api/pick_folder', { method: 'POST' });
+            const data = await resp.json();
+            if (data.cancelled) return;
+            if (!resp.ok || data.success === false) throw new Error(data.error || ('HTTP ' + resp.status));
+            if (data.path) {
+                document.getElementById('composer-save-dir').value = data.path;
+                const sb = document.getElementById('sb-folder-text');
+                if (sb) sb.textContent = data.path;
+            }
+        } catch (e) {
+            alert('Could not open folder picker: ' + (e.message || e) + '\nYou can also type or paste the folder path in the box.');
+        }
+    }
+
     async function openExcelTracker() {
         const folder = document.getElementById('composer-save-dir').value;
         await fetch('/api/open_tracker', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder: folder }) });
@@ -1481,11 +1499,19 @@ HTML_TEMPLATE = """
             const fileInput = document.getElementById('cookies-file-input');
             const badge = document.getElementById('cookies-status-badge');
             if (!sel) return;
+            badge.style.color = '#64748b';
+            badge.title = '';
             if (data.cookies_file) {
                 sel.value = 'file';
                 fileRow.style.display = 'flex';
                 fileInput.value = data.cookies_file;
-                badge.textContent = 'Using cookies.txt';
+                if (data.cookies_file_missing) {
+                    badge.textContent = 'cookies.txt file not found — please choose it again';
+                    badge.style.color = '#dc2626';
+                } else {
+                    badge.textContent = 'Using cookies.txt';
+                    badge.style.color = '#16a34a';
+                }
             } else if (data.cookies_browser) {
                 sel.value = data.cookies_browser;
                 fileRow.style.display = 'none';
@@ -1494,6 +1520,11 @@ HTML_TEMPLATE = """
                 sel.value = '';
                 fileRow.style.display = 'none';
                 badge.textContent = '';
+            }
+            if (data.cookies_note && !data.cookies_file) {
+                badge.textContent = data.cookies_note;
+                badge.style.color = '#d97706';
+                badge.title = data.cookies_note + '. Public videos do not need cookies. Close Chrome fully and re-select it only for private/login videos.';
             }
         } catch (e) {}
     }
@@ -1514,10 +1545,14 @@ HTML_TEMPLATE = """
         const sel = document.getElementById('cookies-browser-select');
         const fileRow = document.getElementById('cookies-file-row');
         const fileInput = document.getElementById('cookies-file-input');
+        const badge = document.getElementById('cookies-status-badge');
         if (sel.value === 'file') {
             fileRow.style.display = 'flex';
             if (fileInput.value.trim()) {
                 saveCookiesSettings('', fileInput.value.trim());
+            } else {
+                if (badge) { badge.textContent = 'Choose a cookies.txt file...'; badge.style.color = '#64748b'; }
+                pickCookiesFile();
             }
         } else {
             fileRow.style.display = 'none';
@@ -1525,18 +1560,35 @@ HTML_TEMPLATE = """
         }
     }
 
-    async function pickCookiesFile() {
+    function pickCookiesFile() {
+        // A normal file input always lets the user choose from their
+        // computer, in the native window and in a browser alike. The old
+        // server-side dialog could open hidden behind the app window.
+        const picker = document.getElementById('cookies-file-picker');
+        if (picker) picker.click();
+    }
+
+    async function onCookiesFileChosen(input) {
+        const file = input.files && input.files[0];
+        input.value = '';
+        if (!file) return;
         try {
-            const resp = await fetch('/api/pick_cookies_file', { method: 'POST' });
+            const form = new FormData();
+            form.append('file', file);
+            const resp = await fetch('/api/upload_cookies_file', { method: 'POST', body: form });
             const data = await resp.json();
-            if (data.cancelled) return;
-            if (data.path) {
-                document.getElementById('cookies-file-input').value = data.path;
-                await saveCookiesSettings('', data.path);
-            }
+            if (!resp.ok || data.success === false) throw new Error(data.error || ('HTTP ' + resp.status));
+            document.getElementById('cookies-file-input').value = data.path;
+            await loadCookiesSettings();
+            alert('Cookies file saved: ' + file.name);
         } catch (e) {
-            alert('Could not open file picker: ' + (e.message || e));
+            alert('Could not save cookies file: ' + (e.message || e));
         }
+    }
+
+    async function saveCookiesFilePath() {
+        const path = document.getElementById('cookies-file-input').value.trim();
+        if (path) await saveCookiesSettings('', path);
     }
 
     // --- SETUP LISTENERS ---
@@ -1771,8 +1823,22 @@ def _expand_video_links_from_page(page_url: str, stop_at: str = "", max_items: i
     scanned_entries = 0
     source_title = ""
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(page_url, download=False)
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(page_url, download=False)
+    except Exception as e:
+        if not (is_cookie_database_error(str(e)) and "cookiesfrombrowser" in ydl_opts):
+            raise
+        # Browser (e.g. Chrome) is open and locks its cookie database.
+        # Public pages do not need cookies, so retry once without them and
+        # turn browser cookies off for queued downloads as well.
+        browser_name = ydl_opts.pop("cookiesfrombrowser")[0]
+        try:
+            downloader._disable_browser_cookies_after_error(browser_name)
+        except Exception:
+            pass
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(page_url, download=False)
 
     if not info:
         return {"urls": [], "stopped_at_link": False, "scanned_entries": 0, "source_title": ""}
@@ -2048,13 +2114,120 @@ def open_tracker_endpoint():
 @app.route("/api/cookies_settings", methods=["GET", "POST"])
 def cookies_settings_endpoint():
     if request.method == "GET":
-        return jsonify(load_app_settings())
+        settings = load_app_settings()
+        cookie_file = settings.get("cookies_file", "")
+        return jsonify({
+            **settings,
+            "cookies_note": getattr(downloader, "_cookies_fallback_note", ""),
+            "cookies_file_missing": bool(cookie_file) and not os.path.isfile(cookie_file),
+        })
     data = request.get_json() or {}
+    allowed_browsers = {"", "firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium"}
+    browser_val = str(data.get("cookies_browser", "") or "").strip().lower()
+    if browser_val not in allowed_browsers:
+        browser_val = ""
+    file_val = str(data.get("cookies_file", "") or "").strip()
     updated = save_app_settings({
-        "cookies_browser": data.get("cookies_browser", ""),
-        "cookies_file": data.get("cookies_file", ""),
+        "cookies_browser": browser_val,
+        "cookies_file": file_val,
     })
+    # Explicit user choice: give the selected cookie source a fresh chance.
+    try:
+        downloader.reset_cookie_fallback_state()
+    except Exception:
+        pass
     return jsonify({"success": True, **updated})
+
+
+def _native_pick(title, tk_filetypes=None, webview_filetypes=(), folder=False):
+    """Open a native file/folder picker in front of the app window.
+
+    Prefer pywebview's own dialog (parented to the app window). The old
+    tkinter dialog used a withdrawn root, so on Windows it often opened
+    behind the app and the user could not see or select anything.
+    Returns the chosen path, or "" if cancelled.
+    """
+    if _webview_window is not None:
+        try:
+            import webview
+            dialog_type = webview.FOLDER_DIALOG if folder else webview.OPEN_DIALOG
+            result = _webview_window.create_file_dialog(
+                dialog_type, allow_multiple=False, file_types=tuple(webview_filetypes)
+            )
+            if result:
+                return str(result[0])
+            return ""
+        except Exception:
+            pass  # fall through to tkinter
+    import tkinter as tk
+    from tkinter import filedialog
+    root = tk.Tk()
+    root.title(title)
+    root.geometry("1x1+100+100")
+    try:
+        root.attributes("-topmost", True)
+        root.lift()
+        root.focus_force()
+        root.update()
+    except Exception:
+        pass
+    try:
+        if folder:
+            path = filedialog.askdirectory(title=title, parent=root, mustexist=True)
+        else:
+            path = filedialog.askopenfilename(title=title, parent=root, filetypes=tk_filetypes)
+    finally:
+        try:
+            root.destroy()
+        except Exception:
+            pass
+    return path or ""
+
+
+@app.route("/api/pick_folder", methods=["POST"])
+def pick_folder_endpoint():
+    if sys.platform != "win32":
+        return jsonify({"success": False, "error": "Folder picker is supported on Windows only."}), 400
+    try:
+        path = _native_pick("Select save folder", folder=True)
+        if not path:
+            return jsonify({"success": False, "cancelled": True})
+        return jsonify({"success": True, "path": path})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@app.route("/api/upload_cookies_file", methods=["POST"])
+def upload_cookies_file_endpoint():
+    """Save a cookies.txt chosen in the UI file picker to app data."""
+    uploaded = request.files.get("file")
+    if uploaded is None or not uploaded.filename:
+        return jsonify({"success": False, "error": "No file selected."}), 400
+    data = uploaded.read(5 * 1024 * 1024 + 1)
+    if not data:
+        return jsonify({"success": False, "error": "That file is empty."}), 400
+    if len(data) > 5 * 1024 * 1024:
+        return jsonify({"success": False, "error": "That file is too large to be a cookies.txt (over 5 MB)."}), 400
+    try:
+        text = data.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return jsonify({"success": False, "error": "That does not look like a text cookies.txt file."}), 400
+    sample_lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    has_netscape_rows = any(len(line.split("\t")) >= 6 for line in sample_lines)
+    if not has_netscape_rows and "netscape http cookie file" not in text.lower():
+        return jsonify({
+            "success": False,
+            "error": "That file does not look like a Netscape-format cookies.txt export. Export cookies using a Netscape cookies.txt exporter (not JSON) and try again.",
+        }), 400
+    dest = os.path.join(get_app_data_dir(), "cookies.txt")
+    with open(dest, "wb") as f:
+        f.write(data)
+    save_app_settings({"cookies_browser": "", "cookies_file": dest})
+    try:
+        downloader.reset_cookie_fallback_state()
+    except Exception:
+        pass
+    return jsonify({"success": True, "path": dest})
 
 
 @app.route("/api/pick_cookies_file", methods=["POST"])
@@ -2062,22 +2235,11 @@ def pick_cookies_file_endpoint():
     if sys.platform != "win32":
         return jsonify({"success": False, "error": "File picker is supported on Windows only."}), 400
     try:
-        import tkinter as tk
-        from tkinter import filedialog
-        root = tk.Tk()
-        root.withdraw()
-        try:
-            root.attributes("-topmost", True)
-        except Exception:
-            pass
-        path = filedialog.askopenfilename(
-            title="Select exported cookies.txt file",
-            filetypes=[("Cookies text file", "*.txt"), ("All files", "*.*")],
+        path = _native_pick(
+            "Select exported cookies.txt file",
+            tk_filetypes=[("Cookies text file", "*.txt"), ("All files", "*.*")],
+            webview_filetypes=("Cookies text file (*.txt)", "All files (*.*)"),
         )
-        try:
-            root.destroy()
-        except Exception:
-            pass
         if not path:
             return jsonify({"success": False, "cancelled": True})
         return jsonify({"success": True, "path": path})
@@ -2111,22 +2273,11 @@ def pick_update_zip_endpoint():
     if sys.platform != "win32":
         return jsonify({"success": False, "error": "Local ZIP picker is currently supported on Windows only."}), 400
     try:
-        import tkinter as tk
-        from tkinter import filedialog
-        root = tk.Tk()
-        root.withdraw()
-        try:
-            root.attributes("-topmost", True)
-        except Exception:
-            pass
-        path = filedialog.askopenfilename(
-            title="Select StreamVault Pro update ZIP",
-            filetypes=[("ZIP files", "*.zip"), ("All files", "*.*")],
+        path = _native_pick(
+            "Select StreamVault Pro update ZIP",
+            tk_filetypes=[("ZIP files", "*.zip"), ("All files", "*.*")],
+            webview_filetypes=("ZIP files (*.zip)", "All files (*.*)"),
         )
-        try:
-            root.destroy()
-        except Exception:
-            pass
         if not path:
             return jsonify({"success": False, "cancelled": True})
         return jsonify({"success": True, "path": path})
@@ -2243,6 +2394,7 @@ if __name__ == "__main__":
                 background_color="#FFFFFF",
             )
             opened_native = True
+            globals()["_webview_window"] = window
             webview.start()
             sys.exit(0)
         except Exception as e:

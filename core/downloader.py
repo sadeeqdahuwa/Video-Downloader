@@ -35,7 +35,7 @@ if sys.platform == "win32":
     except Exception:
         pass
 import json
-from core.config import APP_NAME, DEFAULT_CONCURRENT_FRAGMENTS, find_ffmpeg, get_default_download_dir, get_app_data_dir, load_app_settings
+from core.config import APP_NAME, DEFAULT_CONCURRENT_FRAGMENTS, find_ffmpeg, get_default_download_dir, get_app_data_dir, load_app_settings, save_app_settings
 from core.history_tracker import get_tracker_path, record_download_history
 from core.title_sanitizer import sanitize_title
 
@@ -167,14 +167,16 @@ class SanitizedYoutubeDL(yt_dlp.YoutubeDL):
         return super().process_video_result(info_dict, download=download)
 
     def process_ie_result(self, ie_result: dict[str, Any], download: bool = True, extra_info: dict[str, Any] | None = None) -> dict[str, Any]:
-        if ie_result:
-            if self._meta_cb:
-                try:
-                    self._meta_cb(ie_result)
-                except Exception:
-                    pass
-            if ie_result.get("title"):
-                ie_result["title"] = sanitize_title(ie_result["title"])
+        if ie_result and ie_result.get("title"):
+            ie_result["title"] = sanitize_title(ie_result["title"])
+        # Do not call _meta_cb here for plain videos: super().process_ie_result()
+        # delegates to self.process_video_result() which already invokes _meta_cb.
+        # Calling it in both places fired the callback twice per video.
+        if ie_result and self._meta_cb and ie_result.get("_type") in ("playlist", "multi_video"):
+            try:
+                self._meta_cb(ie_result)
+            except Exception:
+                pass
         return super().process_ie_result(ie_result, download=download, extra_info=extra_info)
 
 
@@ -211,6 +213,33 @@ def _format_speed(bps: float | None) -> str:
     return f"{_format_bytes(bps)}/s"
 
 
+def _is_cookie_database_error(message: str) -> bool:
+    """True when yt-dlp could not read cookies from the browser.
+
+    Chrome/Edge/Brave lock their cookie database while running, and newer
+    Chrome versions also protect it with app-bound encryption, so copying it
+    fails with "Could not copy Chrome cookie database" (yt-dlp issue #7271).
+    Public videos do not need those cookies, so this is recoverable by
+    retrying without cookies instead of failing the whole task.
+    """
+    text = (message or "").lower()
+    if not text:
+        return False
+    return (
+        ("could not copy" in text and "cookie" in text)
+        or "failed to decrypt with dpapi" in text
+        or (
+            "cookie" in text
+            and ("could not decrypt" in text or "app-bound" in text or "database is locked" in text)
+        )
+        or ("could not find" in text and "cookies database" in text)
+    )
+
+
+# Public alias used by the web/API layer (page link expansion).
+is_cookie_database_error = _is_cookie_database_error
+
+
 class _YDLLogger:
     def __init__(self, log_callback: Callable[[str], None] | None = None, task: TaskProgress | None = None):
         self.log_callback = log_callback
@@ -226,6 +255,11 @@ class _YDLLogger:
             self.log_callback(f"[WARN] {msg}")
 
     def error(self, msg: str) -> None:
+        # Cookie-database errors are handled by an automatic retry without
+        # cookies; logging them here only duplicates the explanation.
+        if _is_cookie_database_error(msg):
+            self.last_error = msg
+            return
         self.last_error = msg
         clean_msg = msg.replace("ERROR: ", "").strip()
         if self.task:
@@ -258,6 +292,8 @@ class Downloader:
         self._active_task_ids: set[int] = set()
         self._manager_thread: threading.Thread | None = None
         self._is_running = False
+        self._browser_cookies_disabled = False
+        self._cookies_fallback_note = ""
         self._next_id = 1
         self.load_tasks_from_disk()
         self.log(f"{APP_NAME} engine initialized (4x parallel mode).")
@@ -300,10 +336,10 @@ class Downloader:
                         t = TaskProgress.from_dict(item)
                         if t.title and t.title != "Queued..." and not t.title.startswith("Video #"):
                             t.title = sanitize_title(t.title)
-                        if t.status in ("DOWNLOADING", "CONNECTING", "POST_PROCESSING", "QUEUED"):
+                        if t.status not in ("COMPLETED", "PAUSED", "ERROR", "CANCELLED"):
                             t.status = "PAUSED"
-                            t.speed = "—"
-                            t.eta = "—"
+                            t.speed = "-"
+                            t.eta = "-"
                         loaded_tasks.append(t)
             except Exception as e:
                 self.log(f"[Warning] Could not read tasks.json: {e}")
@@ -397,6 +433,40 @@ class Downloader:
         """Return a copy of recent log messages."""
         with self._log_lock:
             return list(self.logs)
+
+    def reset_cookie_fallback_state(self) -> None:
+        """Re-enable browser cookie attempts after the user changes cookie settings."""
+        with self._lock:
+            self._browser_cookies_disabled = False
+            self._cookies_fallback_note = ""
+
+    def _disable_browser_cookies_after_error(self, browser_name: str, task_id: int | None = None) -> None:
+        """Switch off locked/unreadable browser cookies and persist No Cookies.
+
+        Persists the fallback to settings.json so queued tasks (and restarts)
+        stop hammering a locked Chrome/Edge cookie database, while public
+        videos keep downloading uninterrupted.
+        """
+        label = (browser_name or "browser").strip().capitalize()
+        prefix = f"[Task #{task_id}] " if task_id is not None else ""
+        with self._lock:
+            already_disabled = self._browser_cookies_disabled
+            self._browser_cookies_disabled = True
+            self._cookies_fallback_note = f"{label} cookies locked/unreadable — switched to No Cookies"
+        try:
+            save_app_settings({"cookies_browser": ""})
+        except Exception:
+            pass
+
+        if not already_disabled:
+            self.log(
+                f"{prefix}{label} cookies could not be read (browser is open / cookie database locked). "
+                f"Switched to No Cookies automatically so downloads can continue — public videos do not need cookies. "
+                f"For private/login-required videos, fully close {label} and re-select its cookies, "
+                f"or use Firefox or an exported cookies.txt file."
+            )
+        else:
+            self.log(f"{prefix}Retrying download without {label} cookies (cookies switched off).")
 
     def fetch_info(self, url: str) -> dict[str, Any]:
         """Fetch metadata for a single URL and return sanitized title."""
@@ -508,7 +578,7 @@ class Downloader:
         with self._lock:
             self._paused_task_ids.clear()
             for t in self.tasks:
-                if t.status in ("PAUSED", "CANCELLED", "ERROR", "QUEUED"):
+                if t.status in ("PAUSED", "CANCELLED", "ERROR", "QUEUED") or t.status.startswith("AUTO-RESUMING"):
                     t.status = "QUEUED"
                     t.error_message = ""
                     unfinished.append(t)
@@ -558,7 +628,7 @@ class Downloader:
         with self._lock:
             for task in self.tasks:
                 self._paused_task_ids.add(task.id)
-                if task.status in ("QUEUED", "CONNECTING", "DOWNLOADING", "POST_PROCESSING"):
+                if task.status not in ("COMPLETED", "PAUSED", "CANCELLED", "ERROR"):
                     task.status = "PAUSED"
             self._is_running = False
             self.save_tasks_to_disk()
@@ -729,24 +799,29 @@ class Downloader:
                                 task.filename = os.path.basename(fn)
 
                 def metadata_cb(info_dict: dict[str, Any]) -> None:
+                    new_description = False
                     with self._lock:
                         if not task.raw_title:
                             task.raw_title = info_dict.get("title", "") or ""
                         if not task.description:
                             task.description = info_dict.get("description", "") or ""
+                            new_description = bool(task.description)
                         dur = info_dict.get("duration") or 0
-                        if dur and task.duration_str == "?":
+                        if dur and task.duration_str in ("—", "-", "?", ""):
                             task.duration_str = _format_eta(dur)
                         if task.raw_title and (not task.title or task.title == "Queued..." or task.title.startswith("Video #")):
                             task.title = sanitize_title(task.raw_title)
-                    if task.description:
+                    if new_description:
                         self.log(f"[Task #{task.id}] Captured video description ({len(task.description)} chars)")
 
                 save_dir = task.save_dir or get_default_download_dir()
                 os.makedirs(save_dir, exist_ok=True)
                 # Keep full path safely under Windows MAX_PATH (260) even with .part/temp suffixes.
-                # Reserve room for directory + extension/id + ".part" / intermediate files.
-                max_title = max(50, min(155, 215 - len(save_dir)))
+                # Reserve ~40 chars after the title for " [<video id>]" + extension, and use
+                # %(title).Ns to truncate ONLY the title. Do NOT set yt-dlp's trim_file_name
+                # here: trim_file_name slices the full path (directory included) to N chars
+                # and was chopping the [video id] uniqueness suffix off long titles.
+                max_title = max(30, min(140, 235 - len(save_dir) - 40))
                 outtmpl = os.path.join(save_dir, f"%(title).{max_title}s [%(id)s].%(ext)s")
                 ydl_logger = _YDLLogger(log_callback=lambda msg: self.log(f"[Task #{task.id}] {msg}"), task=task)
 
@@ -771,7 +846,6 @@ class Downloader:
                     "quiet": True,
                     "no_warnings": False,
                     "windowsfilenames": True,
-                    "trim_file_name": max_title,
                 }
 
                 settings = load_app_settings()
@@ -779,7 +853,7 @@ class Downloader:
                 cookies_browser = settings.get("cookies_browser", "").strip().lower()
                 if cookies_file and os.path.isfile(cookies_file):
                     ydl_opts["cookiefile"] = cookies_file
-                elif cookies_browser in ("chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium"):
+                elif cookies_browser in ("chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium") and not self._browser_cookies_disabled:
                     ydl_opts["cookiesfrombrowser"] = (cookies_browser,)
 
                 if task.format_str == "bestaudio/best":
@@ -800,11 +874,15 @@ class Downloader:
                     ydl_opts["remote_components_ejs"] = "github"
 
                 max_auto_retries = 3
-                for attempt in range(1, max_auto_retries + 1):
+                attempt = 1
+                while attempt <= max_auto_retries:
                     if self._cancel_event.is_set() or task.id in self._paused_task_ids:
                         with self._lock:
                             task.status = "PAUSED"
                         return
+                    with self._lock:
+                        if self._browser_cookies_disabled and "cookiesfrombrowser" in ydl_opts:
+                            ydl_opts.pop("cookiesfrombrowser", None)
                     try:
                         self.log(f"[Task #{task.id}] Starting extraction & download for {task.url}")
                         with SanitizedYoutubeDL(ydl_opts, metadata_callback=metadata_cb) as ydl:
@@ -876,6 +954,13 @@ class Downloader:
                         break
                     except Exception as e:
                         err_str = str(e)
+                        if _is_cookie_database_error(err_str) and "cookiesfrombrowser" in ydl_opts:
+                            browser_name = ydl_opts.pop("cookiesfrombrowser")[0]
+                            self._disable_browser_cookies_after_error(browser_name, task.id)
+                            with self._lock:
+                                task.status = "CONNECTING"
+                                task.error_message = ""
+                            continue
                         is_fatal = any(term in err_str.lower() for term in ("unsupported url", "private video", "cannot parse data", "login", "requires authentication"))
                         # 416 / stuck .part after rename conflicts: clear partial and retry once
                         is_range_conflict = "416" in err_str or "requested range not satisfiable" in err_str.lower()
@@ -891,6 +976,7 @@ class Downloader:
                             with self._lock:
                                 task.status = f"AUTO-RESUMING ({attempt}/{max_auto_retries})..."
                             self.log(f"[Task #{task.id}] Connection interrupted ({err_str}). Auto-resuming ({attempt}/{max_auto_retries})...")
+                            attempt += 1
                             time.sleep(2)
                             continue
                         else:
