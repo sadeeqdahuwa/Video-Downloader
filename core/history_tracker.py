@@ -43,9 +43,24 @@ _GIT_LOCK = threading.Lock()
 EXCEL_FILENAME = "download_history.xlsx"
 CSV_FILENAME = "download_history.csv"
 
-# Root project
+# Root project & OneDrive private tracker location
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REPO_TRACKER_DIR = os.path.join(PROJECT_ROOT, "tracker")
+
+
+def get_onedrive_tracker_dir() -> str:
+    """Return private OneDrive tracker folder (falling back to %LOCALAPPDATA%\\StreamVaultPro\\tracker)."""
+    for env_var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        base = os.environ.get(env_var, "").strip()
+        if base and os.path.isdir(base):
+            return os.path.join(base, "StreamVaultPro", "tracker")
+    home_od = Path.home() / "OneDrive"
+    if home_od.is_dir():
+        return str(home_od / "StreamVaultPro" / "tracker")
+    local_base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or str(Path.home())
+    return os.path.join(local_base, "StreamVaultPro", "tracker")
+
+
+REPO_TRACKER_DIR = get_onedrive_tracker_dir()
 
 HEADERS = [
     "Download Date & Time",
@@ -472,52 +487,19 @@ def record_download_history(
 
 def sync_tracker_to_cloud(log_callback: Callable[[str], None] | None = None) -> dict[str, Any]:
     """
-    Commit and push the tracker directory (Excel + CSV) to GitHub cloud.
+    Ensure the private OneDrive tracker directory is up to date (never pushes to GitHub).
     """
     def _log(msg: str) -> None:
         if log_callback:
-            log_callback(f"[CLOUD SYNC] {msg}")
+            log_callback(f"[ONEDRIVE SYNC] {msg}")
         else:
-            print(f"[CLOUD SYNC] {msg}")
+            print(f"[ONEDRIVE SYNC] {msg}")
 
-    with _GIT_LOCK:
-        try:
-            os.makedirs(REPO_TRACKER_DIR, exist_ok=True)
-            # Check if git is available
-            status = subprocess.run(
-                ["git", "status", "--porcelain", "tracker/"],
-                cwd=PROJECT_ROOT,
-                capture_output=True,
-                text=True,
-            )
-
-            if not status.stdout.strip():
-                _log("Tracker spreadsheets are already up to date on GitHub cloud.")
-                return {"success": True, "message": "Already up to date"}
-
-            # Stage tracker files
-            subprocess.run(["git", "add", "tracker/"], cwd=PROJECT_ROOT, check=True)
-
-            # Commit
-            now_str = datetime.datetime.now().strftime(DATE_FORMAT)
-            commit_msg = f"tracker: sync download history to cloud ({now_str})"
-            subprocess.run(["git", "commit", "-m", commit_msg], cwd=PROJECT_ROOT, check=True)
-
-            # Push to origin main
-            push_res = subprocess.run(
-                ["git", "push", "origin", "main"],
-                cwd=PROJECT_ROOT,
-                capture_output=True,
-                text=True,
-            )
-
-            if push_res.returncode == 0:
-                _log(f"Successfully pushed Excel and CSV trackers to GitHub cloud ({now_str})")
-                return {"success": True, "message": "Pushed to GitHub cloud"}
-            else:
-                _log(f"Git push warning: {push_res.stderr.strip()}")
-                return {"success": False, "error": push_res.stderr.strip()}
-
-        except Exception as e:
-            _log(f"Failed to sync to GitHub cloud: {e}")
-            return {"success": False, "error": str(e)}
+    try:
+        tracker_dir = get_onedrive_tracker_dir()
+        os.makedirs(tracker_dir, exist_ok=True)
+        _log(f"Tracker saved privately in OneDrive: {tracker_dir}")
+        return {"success": True, "message": f"Saved to OneDrive ({tracker_dir})"}
+    except Exception as e:
+        _log(f"Failed to access OneDrive tracker folder: {e}")
+        return {"success": False, "error": str(e)}

@@ -29,6 +29,7 @@ AllVideoDownloaderPro/
 # Secrets & Environment
 .env
 *.zip
+tracker/
 
 # IDE / System
 .vscode/

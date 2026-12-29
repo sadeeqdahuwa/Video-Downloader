@@ -330,7 +330,8 @@ class Downloader:
         downloaded_urls: dict[str, dict[str, Any]] = {}
         history_csv = os.path.join(get_default_download_dir(), "download_history.csv")
         if not os.path.isfile(history_csv):
-            history_csv = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tracker", "download_history.csv")
+            from core.history_tracker import get_onedrive_tracker_dir
+            history_csv = os.path.join(get_onedrive_tracker_dir(), "download_history.csv")
 
         if os.path.isfile(history_csv):
             try:
