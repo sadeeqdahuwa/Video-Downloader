@@ -35,7 +35,7 @@ if sys.platform == "win32":
     except Exception:
         pass
 import json
-from core.config import APP_NAME, DEFAULT_CONCURRENT_FRAGMENTS, find_ffmpeg, get_default_download_dir, get_app_data_dir
+from core.config import APP_NAME, DEFAULT_CONCURRENT_FRAGMENTS, find_ffmpeg, get_default_download_dir, get_app_data_dir, load_app_settings
 from core.history_tracker import get_tracker_path, record_download_history
 from core.title_sanitizer import sanitize_title
 
@@ -772,6 +772,14 @@ class Downloader:
                     "windowsfilenames": True,
                     "trim_file_name": max_title,
                 }
+
+                settings = load_app_settings()
+                cookies_file = settings.get("cookies_file", "").strip()
+                cookies_browser = settings.get("cookies_browser", "").strip().lower()
+                if cookies_file and os.path.isfile(cookies_file):
+                    ydl_opts["cookiefile"] = cookies_file
+                elif cookies_browser in ("chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium"):
+                    ydl_opts["cookiesfrombrowser"] = (cookies_browser,)
 
                 if task.format_str == "bestaudio/best":
                     ydl_opts["postprocessors"] = [{

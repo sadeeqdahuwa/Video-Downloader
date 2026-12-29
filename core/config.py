@@ -35,6 +35,36 @@ def get_app_data_dir() -> str:
     return d
 
 
+def load_app_settings() -> dict[str, str]:
+    """Load persisted user settings (e.g. cookies_browser, cookies_file)."""
+    import json
+    path = os.path.join(get_app_data_dir(), "settings.json")
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return {str(k): str(v or "") for k, v in data.items()}
+        except Exception:
+            pass
+    return {"cookies_browser": "", "cookies_file": ""}
+
+
+def save_app_settings(updates: dict[str, str]) -> dict[str, str]:
+    """Persist user settings to settings.json and return the updated dict."""
+    import json
+    current = load_app_settings()
+    for k, v in updates.items():
+        current[str(k)] = str(v or "").strip()
+    path = os.path.join(get_app_data_dir(), "settings.json")
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(current, f, indent=2)
+    except Exception:
+        pass
+    return current
+
+
 # ---------------------------------------------------------------------------
 # Default download directory
 # ---------------------------------------------------------------------------
@@ -119,7 +149,7 @@ def find_ffmpeg() -> str | None:
 # ---------------------------------------------------------------------------
 APP_NAME = "StreamVault Pro"
 APP_TAGLINE = "High-Performance Multi-Source Video Downloader & Archiver"
-APP_VERSION = "1.0.20"
+APP_VERSION = "1.0.21"
 
 
 

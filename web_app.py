@@ -37,7 +37,7 @@ from flask import Flask, jsonify, render_template_string, request, send_file
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from core.config import APP_NAME, APP_TAGLINE, APP_VERSION, QUALITY_OPTIONS, find_ffmpeg, get_default_download_dir
+from core.config import APP_NAME, APP_TAGLINE, APP_VERSION, QUALITY_OPTIONS, find_ffmpeg, get_default_download_dir, load_app_settings, save_app_settings
 from core.downloader import Downloader
 from core.title_sanitizer import sanitize_title
 
@@ -523,6 +523,25 @@ HTML_TEMPLATE = """
                         <div class="folder-row">
                             <input type="text" id="composer-save-dir" class="setting-input" value="{{ default_dir }}">
                             <button class="composer-btn" onclick="openDownloadFolder()">Browse...</button>
+                        </div>
+                    </div>
+
+                    <div class="setting-field">
+                        <label class="setting-label">Login / Browser Cookies (Optional — helps with TikTok rate limits &amp; private videos)</label>
+                        <div class="folder-row">
+                            <select id="cookies-browser-select" class="setting-select" onchange="onCookiesSourceChange()">
+                                <option value="">No Cookies (Default)</option>
+                                <option value="firefox">Use Firefox Login Cookies</option>
+                                <option value="chrome">Use Chrome Login Cookies</option>
+                                <option value="edge">Use Edge Login Cookies</option>
+                                <option value="brave">Use Brave Login Cookies</option>
+                                <option value="file">Use cookies.txt File...</option>
+                            </select>
+                            <span id="cookies-status-badge" style="font-size:11px; color:#64748b; white-space:nowrap;"></span>
+                        </div>
+                        <div id="cookies-file-row" class="folder-row" style="display:none; margin-top:6px;">
+                            <input type="text" id="cookies-file-input" class="setting-input" placeholder="Path to exported cookies.txt">
+                            <button class="composer-btn" onclick="pickCookiesFile()">Browse...</button>
                         </div>
                     </div>
 
@@ -1453,6 +1472,73 @@ HTML_TEMPLATE = """
         box.innerHTML = data.message || 'Extractor updated.';
     }
 
+    async function loadCookiesSettings() {
+        try {
+            const resp = await fetch('/api/cookies_settings');
+            const data = await resp.json();
+            const sel = document.getElementById('cookies-browser-select');
+            const fileRow = document.getElementById('cookies-file-row');
+            const fileInput = document.getElementById('cookies-file-input');
+            const badge = document.getElementById('cookies-status-badge');
+            if (!sel) return;
+            if (data.cookies_file) {
+                sel.value = 'file';
+                fileRow.style.display = 'flex';
+                fileInput.value = data.cookies_file;
+                badge.textContent = 'Using cookies.txt';
+            } else if (data.cookies_browser) {
+                sel.value = data.cookies_browser;
+                fileRow.style.display = 'none';
+                badge.textContent = 'Using ' + data.cookies_browser;
+            } else {
+                sel.value = '';
+                fileRow.style.display = 'none';
+                badge.textContent = '';
+            }
+        } catch (e) {}
+    }
+
+    async function saveCookiesSettings(browserVal, fileVal) {
+        try {
+            const resp = await fetch('/api/cookies_settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cookies_browser: browserVal, cookies_file: fileVal })
+            });
+            await resp.json();
+            await loadCookiesSettings();
+        } catch (e) {}
+    }
+
+    function onCookiesSourceChange() {
+        const sel = document.getElementById('cookies-browser-select');
+        const fileRow = document.getElementById('cookies-file-row');
+        const fileInput = document.getElementById('cookies-file-input');
+        if (sel.value === 'file') {
+            fileRow.style.display = 'flex';
+            if (fileInput.value.trim()) {
+                saveCookiesSettings('', fileInput.value.trim());
+            }
+        } else {
+            fileRow.style.display = 'none';
+            saveCookiesSettings(sel.value, '');
+        }
+    }
+
+    async function pickCookiesFile() {
+        try {
+            const resp = await fetch('/api/pick_cookies_file', { method: 'POST' });
+            const data = await resp.json();
+            if (data.cancelled) return;
+            if (data.path) {
+                document.getElementById('cookies-file-input').value = data.path;
+                await saveCookiesSettings('', data.path);
+            }
+        } catch (e) {
+            alert('Could not open file picker: ' + (e.message || e));
+        }
+    }
+
     // --- SETUP LISTENERS ---
     window.addEventListener('DOMContentLoaded', () => {
         const textarea = document.getElementById('composer-urls-input');
@@ -1462,6 +1548,8 @@ HTML_TEMPLATE = """
             });
             textarea.addEventListener('input', updateComposerCount);
         }
+
+        loadCookiesSettings();
 
         // Poll status every 1000ms
         setInterval(fetchStatus, 1000);
@@ -1668,8 +1756,14 @@ def _expand_video_links_from_page(page_url: str, stop_at: str = "", max_items: i
         "noplaylist": False,
         "ignoreerrors": True,
         "socket_timeout": 30,
+        "source_address": "0.0.0.0",
         "retries": 2,
     }
+    settings = load_app_settings()
+    if settings.get("cookies_file") and os.path.isfile(settings["cookies_file"]):
+        ydl_opts["cookiefile"] = settings["cookies_file"]
+    elif settings.get("cookies_browser") in ("chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium"):
+        ydl_opts["cookiesfrombrowser"] = (settings["cookies_browser"],)
 
     collected = []
     seen = set()
@@ -1949,6 +2043,46 @@ def open_tracker_endpoint():
         except Exception as e:
             return jsonify({"error": f"Could not launch Excel: {e}"}), 500
     return jsonify({"success": True, "path": xlsx_path})
+
+
+@app.route("/api/cookies_settings", methods=["GET", "POST"])
+def cookies_settings_endpoint():
+    if request.method == "GET":
+        return jsonify(load_app_settings())
+    data = request.get_json() or {}
+    updated = save_app_settings({
+        "cookies_browser": data.get("cookies_browser", ""),
+        "cookies_file": data.get("cookies_file", ""),
+    })
+    return jsonify({"success": True, **updated})
+
+
+@app.route("/api/pick_cookies_file", methods=["POST"])
+def pick_cookies_file_endpoint():
+    if sys.platform != "win32":
+        return jsonify({"success": False, "error": "File picker is supported on Windows only."}), 400
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            root.attributes("-topmost", True)
+        except Exception:
+            pass
+        path = filedialog.askopenfilename(
+            title="Select exported cookies.txt file",
+            filetypes=[("Cookies text file", "*.txt"), ("All files", "*.*")],
+        )
+        try:
+            root.destroy()
+        except Exception:
+            pass
+        if not path:
+            return jsonify({"success": False, "cancelled": True})
+        return jsonify({"success": True, "path": path})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 
 @app.route("/api/sync_cloud", methods=["POST"])
