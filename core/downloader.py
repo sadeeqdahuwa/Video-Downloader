@@ -251,6 +251,7 @@ class Downloader:
         self.logs: list[str] = []
         self._log_file = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "downloader.log")
         self._lock = threading.RLock()
+        self._save_lock = threading.Lock()
         self._log_lock = threading.RLock()
         self._cancel_event = threading.Event()
         self._paused_task_ids: set[int] = set()
@@ -267,11 +268,19 @@ class Downloader:
             tasks_file = os.path.join(get_app_data_dir(), "tasks.json")
             with self._lock:
                 tasks_data = [t.to_dict() for t in self.tasks]
-            tmp_file = tasks_file + ".tmp"
-            with open(tmp_file, "w", encoding="utf-8") as f:
-                json.dump(tasks_data, f, indent=2, ensure_ascii=False)
-            if os.path.exists(tmp_file):
-                os.replace(tmp_file, tasks_file)
+            with self._save_lock:
+                tmp_file = tasks_file + ".tmp"
+                with open(tmp_file, "w", encoding="utf-8") as f:
+                    json.dump(tasks_data, f, indent=2, ensure_ascii=False)
+                if os.path.exists(tmp_file):
+                    for attempt in range(5):
+                        try:
+                            os.replace(tmp_file, tasks_file)
+                            break
+                        except PermissionError:
+                            if attempt == 4:
+                                raise
+                            time.sleep(0.1)
         except Exception as e:
             try:
                 self.log(f"[Warning] Failed to persist tasks to disk: {e}")
@@ -751,6 +760,8 @@ class Downloader:
                     "extractor_retries": 3,
                     "file_access_retries": 5,
                     "socket_timeout": 30,
+                    "source_address": "0.0.0.0",     # Force IPv4 to avoid broken IPv6 CDN routes
+                    "http_chunk_size": 1048576,      # 1 MB chunks to prevent TikTok CDN mid-stream stalls
                     "progress_hooks": [progress_hook],
                     "postprocessor_hooks": [postprocessor_hook],
                     "logger": ydl_logger,
