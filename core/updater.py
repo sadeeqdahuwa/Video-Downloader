@@ -281,22 +281,30 @@ Write-UpdateLog "Update applied successfully."
 
         _log("Update ready. Spawning background updater and restarting application...")
 
-        # Spawn the updater with redirected std handles.  On Windows, passing
-        # DETACHED_PROCESS/CREATE_NO_WINDOW to PowerShell prevents the script
-        # from running at all; plain Popen with DEVNULL survives app exit.
+        # Spawn the updater detached so it survives app exit. Use a hidden
+        # window + new process group (no DETACHED_PROCESS, which can prevent
+        # PowerShell from starting reliably in some frozen-app contexts).
         if sys.platform == "win32":
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = 0  # SW_HIDE
+            creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
             subprocess.Popen(
                 [
                     "powershell.exe",
                     "-NoProfile",
                     "-ExecutionPolicy",
                     "Bypass",
+                    "-WindowStyle",
+                    "Hidden",
                     "-File",
                     updater_script,
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                startupinfo=startupinfo,
+                creationflags=creationflags,
                 close_fds=True,
             )
 

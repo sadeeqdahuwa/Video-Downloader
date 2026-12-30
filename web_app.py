@@ -399,7 +399,7 @@ HTML_TEMPLATE = """
 
         <!-- Action Toolbar -->
         <div class="app-toolbar">
-            <button class="tb-button highlight" onclick="pasteClipboardDirect()" title="Read clipboard, auto-extract all links line-by-line, and open Download composer">
+            <button id="btn-paste-detect" class="tb-button highlight" onclick="try{var p=pasteClipboardDirect();if(p&&p.catch)p.catch(function(e){var el=document.getElementById('composer-notice');if(el){el.style.display='block';el.style.color='#b91c1c';el.textContent='Paste failed: '+((e&&e.message)||e);}});}catch(e){var el=document.getElementById('composer-notice');if(el){el.style.display='block';el.style.color='#b91c1c';el.textContent='UI not ready: '+((e&&e.message)||e);}}" title="Read clipboard, auto-extract all links line-by-line, and open Download composer">
                 <svg viewBox="0 0 24 24" fill="#15803d"><path d="M19 2h-4.18C14.4.84 13.3 0 12 0c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z"/></svg>
                 <span>Paste Link</span>
             </button>
@@ -548,7 +548,7 @@ HTML_TEMPLATE = """
                     </div>
 
                     <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                        <button class="btn-download-hero" onclick="submitComposerDownload()" style="flex:1; min-width:220px;">
+                        <button id="btn-download-now" class="btn-download-hero" onclick="try{submitComposerDownload().catch(function(e){var el=document.getElementById('composer-notice');if(el){el.style.display='block';el.style.color='#b91c1c';el.textContent='Download failed: '+(e&&e.message||e);}})}catch(e){var el=document.getElementById('composer-notice');if(el){el.style.display='block';el.style.color='#b91c1c';el.textContent='UI not ready: '+(e&&e.message||e);}}" style="flex:1; min-width:220px;">
                             <svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
                             <span>Download Now</span>
                         </button>
@@ -556,6 +556,7 @@ HTML_TEMPLATE = """
                             Get Videos From Page/Profile
                         </button>
                     </div>
+                    <p id="composer-notice" style="font-size:11px; color:#15803d; min-height:16px; display:none;"></p>
                     <p id="expand-status" style="font-size:11px; color:#64748b; min-height:16px;"></p>
                 </div>
             </div>
@@ -790,21 +791,44 @@ HTML_TEMPLATE = """
         updateComposerCount();
     }
 
+    function showComposerNotice(msg, isError) {
+        const el = document.getElementById('composer-notice');
+        if (el) {
+            el.textContent = msg;
+            el.style.color = isError ? '#b91c1c' : '#15803d';
+            el.style.display = msg ? 'block' : 'none';
+            if (msg && !isError) setTimeout(() => { if (el.textContent === msg) { el.style.display = 'none'; el.textContent = ''; } }, 4000);
+        }
+        if (isError) {
+            try { console.warn(msg); } catch (_) {}
+        }
+    }
+
     async function pasteClipboardToComposer() {
         let text = '';
-        try {
-            if (navigator.clipboard && navigator.clipboard.readText) {
-                text = await navigator.clipboard.readText();
+        const isWebview = !!(window.pywebview);
+        // In desktop webview, browser clipboard permission can hang or be denied.
+        // Prefer the server-side clipboard endpoint (works reliably on Windows).
+        if (!isWebview) {
+            try {
+                if (navigator.clipboard && navigator.clipboard.readText) {
+                    const clipPromise = navigator.clipboard.readText();
+                    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('clipboard timeout')), 1200));
+                    text = await Promise.race([clipPromise, timeout]);
+                }
+            } catch (err) {
+                // Fall through to server clipboard
             }
-        } catch (err) {
-            // Permission restricted in webview; fall through to server clipboard
         }
         if (!text) {
             try {
                 const resp = await fetch('/api/clipboard');
                 const data = await resp.json();
-                text = data.text || '';
-            } catch (err) {}
+                text = (data && data.text) ? data.text : '';
+            } catch (err) {
+                showComposerNotice('Could not read clipboard: ' + (err.message || err), true);
+                return;
+            }
         }
         if (text) {
             const urls = extractUrls(text);
@@ -813,8 +837,13 @@ HTML_TEMPLATE = """
             const merged = Array.from(new Set([...existing, ...urls]));
             input.value = merged.join('\\n');
             updateComposerCount();
+            if (merged.length > 0) {
+                showComposerNotice(merged.length + ' link(s) ready.', false);
+            } else {
+                showComposerNotice('Clipboard text found, but no video links were detected. Paste the links directly into the box.', true);
+            }
         } else {
-            alert('Clipboard is empty or access was restricted. Please press Ctrl+V directly in the box.');
+            showComposerNotice('Clipboard is empty or access was restricted. Click inside the box and press Ctrl+V.', true);
         }
     }
 
@@ -856,7 +885,7 @@ HTML_TEMPLATE = """
         const urls = extractUrls(input.value);
 
         if (urls.length === 0) {
-            alert('Paste a public profile/page/channel URL first (TikTok/Instagram/Facebook/YouTube etc.).');
+            showComposerNotice('Paste a public profile/page/channel URL first (TikTok/Instagram/Facebook/YouTube etc.).', true);
             return;
         }
 
@@ -915,21 +944,29 @@ HTML_TEMPLATE = """
                 : '';
             statusEl.textContent = `Found ${found.length} video link(s)${stoppedText}. Total in box: ${merged.length}.${pageText}`;
             if (found.length === 0) {
-                alert('No video links found. Make sure the page is public and the URL is correct. If the platform blocks this network, try again later.');
+                showComposerNotice('No video links found. Make sure the page is public and the URL is correct.', true);
             }
         } catch (e) {
             statusEl.textContent = 'Failed to expand links: ' + e.message;
-            alert('Failed to expand page/profile links: ' + e.message);
+            showComposerNotice('Failed to expand page/profile links: ' + e.message, true);
         }
     }
 
     // --- SUBMIT DOWNLOADS ---
     async function submitComposerDownload() {
         const input = document.getElementById('composer-urls-input');
-        const urls = extractUrls(input.value);
+        let urls = extractUrls(input.value);
+
+        // If box is empty, try clipboard automatically (common desktop flow).
+        if (urls.length === 0 && !input.value.trim()) {
+            showComposerNotice('Reading clipboard...', false);
+            await pasteClipboardToComposer();
+            urls = extractUrls(input.value);
+        }
 
         if (urls.length === 0) {
-            alert('Please paste at least one valid video URL starting with http:// or https://');
+            showComposerNotice('No valid video links detected. Paste links (one per line) or click Paste & Detect.', true);
+            input.focus();
             return;
         }
 
@@ -959,10 +996,10 @@ HTML_TEMPLATE = """
                 switchTab('tasks');
                 fetchStatus();
             } else {
-                alert('Download error: ' + (data.error || 'Unknown error'));
+                showComposerNotice('Download error: ' + (data.error || 'Unknown error'), true);
             }
         } catch (e) {
-            alert('Network connection error: ' + e);
+            showComposerNotice('Network connection error: ' + e, true);
         }
     }
 
@@ -1249,7 +1286,7 @@ HTML_TEMPLATE = """
                 if (sb) sb.textContent = data.path;
             }
         } catch (e) {
-            alert('Could not open folder picker: ' + (e.message || e) + '\nYou can also type or paste the folder path in the box.');
+            alert('Could not open folder picker: ' + (e.message || e) + '. You can also type or paste the folder path in the box.');
         }
     }
 
@@ -2341,6 +2378,22 @@ if __name__ == "__main__":
             s.bind(("127.0.0.1", 0))
             return s.getsockname()[1]
 
+    def _focus_existing_window(title: str) -> bool:
+        if sys.platform != "win32":
+            return False
+        try:
+            import ctypes
+            user32 = ctypes.windll.user32
+            hwnd = user32.FindWindowW(None, title)
+            if hwnd:
+                if user32.IsIconic(hwnd):
+                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                user32.SetForegroundWindow(hwnd)
+                return True
+        except Exception:
+            pass
+        return False
+
     port = 5000
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -2350,7 +2403,8 @@ if __name__ == "__main__":
             import urllib.request
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=0.5) as r:
                 if r.status == 200:
-                    webbrowser.open(f"http://127.0.0.1:{port}")
+                    if not _focus_existing_window(f"{APP_NAME}"):
+                        webbrowser.open(f"http://127.0.0.1:{port}")
                     sys.exit(0)
         except Exception:
             pass
@@ -2395,7 +2449,10 @@ if __name__ == "__main__":
             )
             opened_native = True
             globals()["_webview_window"] = window
-            webview.start()
+            try:
+                webview.start(gui="edgechromium")
+            except Exception:
+                webview.start()
             sys.exit(0)
         except Exception as e:
             print(f"[StreamVault Pro] Native window unavailable ({e}), falling back to browser.")
